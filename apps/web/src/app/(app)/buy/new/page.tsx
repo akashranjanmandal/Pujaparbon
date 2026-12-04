@@ -96,7 +96,7 @@ export default function NewBuyPage() {
     if (!l.product.id && !l.product.category.trim()) problems.push(`${l.product.name}: type a category`);
     if (!(Number(l.qty) > 0)) problems.push(`${l.product.name}: how many ${l.product.unit || "pieces"}?`);
     if (!l.product.id && !l.product.unit.trim()) problems.push(`${l.product.name}: choose a unit`);
-    if (l.paid.trim() === "") problems.push(`${l.product.name}: how much did you pay for them?`);
+    if (l.paid.trim() === "") problems.push(`${l.product.name}: what is the price?`);
   });
 
   const save = useAction(
@@ -134,7 +134,7 @@ export default function NewBuyPage() {
           </Card>
 
           {/* items */}
-          <Card title="1. What did you buy?" subtitle="One row per item. Enter the total you paid for all the pieces of that item.">
+          <Card title="1. What did you buy?" subtitle="One row per item. Enter the total price for all the pieces of that item.">
             <div className="space-y-4 p-4 sm:p-6">
               <AnimatePresence initial={false}>
                 {calc.rows.map((r, i) => (
@@ -152,7 +152,7 @@ export default function NewBuyPage() {
                     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       {r.l.product && !r.l.product.id && <Field label="Unit" className="col-span-2 sm:col-span-3"><UnitSelect value={r.l.product.unit} onChange={(u) => setLine(r.l.id, { product: { ...r.l.product!, unit: u } })} /></Field>}
                       <Field label={`How many ${r.l.product?.unit && r.l.product.unit !== "pcs" ? r.l.product.unit : "pieces"}?`}><Input inputMode="decimal" value={r.l.qty} onChange={(e) => setLine(r.l.id, { qty: e.target.value.replace(/[^\d.]/g, "") })} placeholder="100" /></Field>
-                      <Field label="Total you paid (₹)" className="col-span-1 sm:col-span-2"><Input inputMode="decimal" value={r.l.paid} onChange={(e) => setLine(r.l.id, { paid: e.target.value })} placeholder="1000" /></Field>
+                      <Field label="Total price (₹)" className="col-span-1 sm:col-span-2"><Input inputMode="decimal" value={r.l.paid} onChange={(e) => setLine(r.l.id, { paid: e.target.value })} placeholder="1000" /></Field>
                     </div>
                     <div className="mt-3">
                       <div className="mb-1.5 text-[14px] font-semibold">Is there GST on this item?</div>
@@ -242,10 +242,10 @@ export default function NewBuyPage() {
 
           {/* payment to the shop */}
           {shopId && (
-            <Card title="3. How much did you pay the shop?" subtitle="Pay part now and the rest later. The rest stays as a due on this buy.">
+            <Card title="3. How much will you pay the shop?" subtitle="Pay part now and the rest later. What is left stays as a due on this buy.">
               <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-6">
                 <Field label="Bill (items with GST)"><div className="flex h-11 items-center text-[20px] font-semibold">{formatINR(calc.totals.itemsPaise, { decimals: false })}</div></Field>
-                <Field label="Paid now (₹)" hint="Leave empty if you paid all."><Input inputMode="decimal" value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder={rupeeStr(calc.totals.itemsPaise)} /></Field>
+                <Field label="Pay now (₹)" hint="Leave empty to pay all of it."><Input inputMode="decimal" value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder={rupeeStr(calc.totals.itemsPaise)} /></Field>
                 <Field label="Still due"><div className={cn("flex h-11 items-center text-[20px] font-semibold", due > 0 ? "text-peach" : "text-leaf")}>{formatINR(due, { decimals: false })}</div></Field>
               </div>
             </Card>
@@ -274,7 +274,7 @@ export default function NewBuyPage() {
                 {([["Items before GST", calc.beforeGst], ["GST", calc.gstTotal], ["Bill from the shop", calc.totals.itemsPaise]] as const).map(([k, v], i) => (
                   <div key={k} className={cn("flex justify-between py-1 text-[15px]", i === 2 && "border-t border-line/10 pt-2 font-semibold")}><span className={i === 2 ? "" : "text-muted"}>{k}</span><span>{formatINR(v, { decimals: false })}</span></div>
                 ))}
-                {shopId && <><div className="flex justify-between py-1 text-[15px]"><span className="text-muted">Paid now</span><span>{formatINR(calc.totals.itemsPaise - due, { decimals: false })}</span></div><div className="flex justify-between py-1 text-[15px] font-semibold"><span>Due to the shop</span><span className={due > 0 ? "text-peach" : "text-leaf"}>{formatINR(due, { decimals: false })}</span></div></>}
+                {shopId && <><div className="flex justify-between py-1 text-[15px]"><span className="text-muted">Pay now</span><span>{formatINR(calc.totals.itemsPaise - due, { decimals: false })}</span></div><div className="flex justify-between py-1 text-[15px] font-semibold"><span>Due to the shop</span><span className={due > 0 ? "text-peach" : "text-leaf"}>{formatINR(due, { decimals: false })}</span></div></>}
               </div>
               <p className="text-[13.5px] text-muted">Trip costs are shared equally over every piece you bought.</p>
               {calc.expectedSales > 0 && (
