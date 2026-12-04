@@ -35,7 +35,7 @@ export default function NewBuyPage() {
   const { data: cat } = useQuery({ queryKey: ["products", ""], queryFn: () => api.get<{ items: CatalogItem[]; categories: { name: string }[] }>("/products") });
   const [date, setDate] = useState(todayKey());
   const [shopId, setShopId] = useState("");
-  const [addShop, setAddShop] = useState(false);
+  const [shopText, setShopText] = useState("");
   const [paidNow, setPaidNow] = useState("");
   const { data: shops } = useQuery({ queryKey: ["dues"], queryFn: () => api.get<Shop[]>("/dues") });
   const suppliers = (shops ?? []).filter((p) => p.kind === "SUPPLIER");
@@ -112,7 +112,7 @@ export default function NewBuyPage() {
     { success: "Saved. Stock and prices are updated.", invalidate: ["products", "trips", "dues"], onSuccess: (r) => { setSaved(r); window.scrollTo({ top: 0, behavior: "smooth" }); } },
   );
 
-  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setShopId(""); setPaidNow(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
+  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setShopId(""); setShopText(""); setPaidNow(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
 
   return (
     <div>
@@ -125,11 +125,10 @@ export default function NewBuyPage() {
               <Field label="Paid by which business?" className="sm:col-span-3"><BusinessSelect value={businessId} onChange={setBusinessId} list={biz} none="Shared / not sure" /></Field>
               <Field label="Date"><Input type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} /></Field>
               <Field label="Which shop did you buy from?" className="sm:col-span-2">
-                <div className="flex gap-2">
-                  <Select value={shopId} onChange={(e) => setShopId(e.target.value)}><option value="">Not saved / paid in full</option>{suppliers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
-                  <Button type="button" icon={<Plus className="h-4 w-4" />} onClick={() => setAddShop(true)}>Add shop</Button>
-                </div>
-                        </Field>
+                <Input list="shop-list" value={shopText} onChange={(e) => { setShopText(e.target.value); setShopId(suppliers.find((p) => p.name.toLowerCase() === e.target.value.trim().toLowerCase())?.id ?? ""); }} placeholder="Type the shop name, or pick a saved one" autoComplete="off" />
+                <datalist id="shop-list">{suppliers.map((p) => <option key={p.id} value={p.name} />)}</datalist>
+                {shopId ? <p className="mt-2 text-[14px] font-semibold text-green">Saved shop</p> : shopText.trim().length >= 2 && <AddShop name={shopText.trim()} businessId={businessId} onAdded={(id) => setShopId(id)} />}
+              </Field>
             </div>
           </Card>
 
@@ -303,15 +302,15 @@ export default function NewBuyPage() {
   );
 }
 
-/** Name (and an optional phone) typed right under the shop picker; saving selects the new shop. */
-function AddShop({ businessId, onClose, onAdded }: { businessId: string; onClose: () => void; onAdded: (id: string) => void }) {
-  const [f, setF] = useState({ name: "", phone: "" });
-  const save = useAction(() => api.post<{ id: string }>("/dues", { businessId: businessId || undefined, name: f.name, kind: "SUPPLIER", phone: f.phone || undefined }), { success: "Shop saved", invalidate: ["dues"], onSuccess: (r) => { onAdded(r.id); onClose(); } });
+/** A shop name that is not saved yet: add an optional phone and save it, and it becomes a saved shop. */
+function AddShop({ name, businessId, onAdded }: { name: string; businessId: string; onAdded: (id: string) => void }) {
+  const [phone, setPhone] = useState("");
+  const save = useAction(() => api.post<{ id: string }>("/dues", { businessId: businessId || undefined, name, kind: "SUPPLIER", phone: phone || undefined }), { success: "Shop saved", invalidate: ["dues"], onSuccess: (r) => onAdded(r.id) });
   return (
-    <div className="mt-3 grid gap-3 rounded-2xl bg-bg p-4 sm:grid-cols-2">
-      <Input autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Shop name, e.g. Kumar Traders" aria-label="Shop name" />
-      <Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="Phone (optional)" aria-label="Phone (optional)" />
-      <div className="flex gap-2 sm:col-span-2"><Button type="button" variant="primary" loading={save.isPending} disabled={f.name.trim().length < 2} onClick={() => save.mutate(undefined)}>Save shop</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-bg p-3">
+      <span className="text-[14px] text-muted">New shop. Save it to keep its bills and dues.</span>
+      <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone (optional)" aria-label="Phone (optional)" className="max-w-[200px]" />
+      <Button type="button" variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save shop</Button>
     </div>
   );
 }
