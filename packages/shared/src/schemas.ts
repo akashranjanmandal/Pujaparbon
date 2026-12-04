@@ -95,6 +95,8 @@ export const packCreateSchema = z.object({
   count: z.number().int().min(1).max(500),
   materials: usedMaterialsSchema,
 });
+export const materialTagSchema = z.object({ businessId: id, materialId: id, count: z.number().int().min(1).max(500) });
+export const materialUseSchema = z.object({ qty: z.number().int().min(1).max(1000000) });
 export const packOpenSchema = z.object({ take: z.number().int().min(1), materials: usedMaterialsSchema });
 export const packSellSchema = z.object({ unitPricePaise: paise.optional() });
 

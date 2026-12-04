@@ -368,6 +368,16 @@ export const packagingMaterials = sqliteTable("packaging_materials", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
+/** A barcode stuck on a packing material (a tape roll, a wrap roll, a carton...). Scanning it shows the material and its live stock. */
+export const materialTags = sqliteTable("material_tags", {
+  id: pk(),
+  tenantId: tenant(),
+  businessId: text("business_id").notNull().references(() => businesses.id),
+  materialId: text("material_id").notNull().references(() => packagingMaterials.id, { onDelete: "cascade" }),
+  code: text("code").notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("material_tags_code_uq").on(t.tenantId, t.code)]);
+
 const qtyCol = (name: string) => real(name).notNull();
 
 /** A bill at the shop, a haat, a mela stall or to a wholesale customer. */

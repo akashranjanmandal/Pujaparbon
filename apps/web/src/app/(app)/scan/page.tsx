@@ -11,7 +11,7 @@ import { useAction } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { formatINR as inr } from "@/lib/format";
 
-interface Pack { id: string; productId: string; code: string; kind: "BOX" | "ITEM"; qty: number; status: string; productName: string; unit: string; sellingPricePaise: number }
+interface Pack { id: string; productId: string; code: string; kind: "BOX" | "ITEM" | "MATERIAL"; qty: number; status: string; productName: string; unit: string; sellingPricePaise: number; stock?: number; low?: boolean }
 const lab = (p: Pack): Label => ({ code: p.code, name: p.productName, kind: p.kind, qty: p.qty, unit: p.unit });
 
 interface Detector { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> }
@@ -60,6 +60,7 @@ export default function ScanPage() {
 
   const sell = useAction(() => api.post<{ totalPaise: number }>(`/packs/${pack!.id}/sell`, price ? { unitPricePaise: Math.round(Number(price) * 100) } : {}), { invalidate: ["packs", "stock", "summary"], success: (r) => `Sold for ${inr(r.totalPaise)}`, onSuccess: () => setPack(null) });
   const open = useAction(() => api.post<{ items: Pack[]; resealed: Pack | null }>(`/packs/${pack!.id}/open`, { take: Number(take), materials: used }), { invalidate: ["packs", "packaging"], success: "Box opened", onSuccess: (r) => { setPack(null); setUsed([]); setSheet([...r.items, ...(r.resealed ? [r.resealed] : [])].map(lab)); } });
+  const useIt = useAction(() => api.post<{ left: number }>(`/packs/code/${pack!.code}/use`, { qty: Number(take) }), { invalidate: ["packaging"], success: (r) => `Used. ${r.left} left`, onSuccess: (r) => { setPack({ ...pack!, stock: r.left, low: false }); setTake(""); } });
   const n = Number(take);
   const inStock = pack?.status === "IN_STOCK";
 
@@ -83,10 +84,19 @@ export default function ScanPage() {
         <Card>
           <div className="space-y-4 p-5">
             <div className="flex items-start justify-between gap-3">
-              <div><div className="display text-[26px]">{pack.productName}</div><div className="text-[15px] text-muted">{pack.kind === "BOX" ? `Sealed box of ${pack.qty} ${pack.unit}` : `1 ${pack.unit}`} · <span className="font-mono">{pack.code}</span></div></div>
-              <Badge tone={inStock ? "green" : "muted"}>{pack.status === "IN_STOCK" ? "On shelf" : pack.status === "SOLD" ? "Already sold" : "Opened"}</Badge>
+              <div><div className="display text-[26px]">{pack.productName}</div><div className="text-[15px] text-muted">{pack.kind === "BOX" ? `Sealed box of ${pack.qty} ${pack.unit}` : pack.kind === "MATERIAL" ? "Packing material" : `1 ${pack.unit}`} · <span className="font-mono">{pack.code}</span></div></div>
+              <Badge tone={inStock ? "green" : "muted"}>{pack.kind === "MATERIAL" ? "Material" : pack.status === "IN_STOCK" ? "On shelf" : pack.status === "SOLD" ? "Already sold" : "Opened"}</Badge>
             </div>
             {sum.data?.find((r) => r.productId === pack.productId) && (() => { const r = sum.data!.find((x) => x.productId === pack.productId)!; return <div className="rounded-xl bg-bg px-4 py-3 text-[14.5px]"><b>{r.onHand.toLocaleString("en-IN")} {r.unit}</b> in stock now: {r.boxes} sealed boxes ({r.inBoxes.toLocaleString("en-IN")} inside), {r.taggedItems.toLocaleString("en-IN")} with own barcode, {r.loose.toLocaleString("en-IN")} loose.</div>; })()}
+            {pack.kind === "MATERIAL" && (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-bg px-4 py-3 text-[15px]"><b>{(pack.stock ?? 0).toLocaleString("en-IN")} {pack.unit}</b> in stock now{pack.low ? ", running low" : ""}. Packing material.</div>
+                {can("packaging.manage") && <>
+                  <Field label="How much are you using?"><Input inputMode="numeric" value={take} onChange={(e) => setTake(e.target.value)} placeholder="1" /></Field>
+                  <Button variant="primary" size="lg" className="w-full" loading={useIt.isPending} disabled={!(n >= 1 && n <= (pack.stock ?? 0))} onClick={() => useIt.mutate(undefined)}>Use it</Button>
+                </>}
+              </div>
+            )}
             {inStock && pack.kind === "ITEM" && can("sales.manage") && (
               <div className="space-y-3">
                 <Field label="Selling price" hint={`Usual price ${inr(pack.sellingPricePaise)}. Leave empty to use it.`}><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={String(pack.sellingPricePaise / 100)} /></Field>

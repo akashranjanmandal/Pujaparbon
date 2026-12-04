@@ -78,6 +78,13 @@
       "when": 1796407065152,
       "tag": "0010_rapid_hannibal_king",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796408887420,
+      "tag": "0011_amazing_caretaker",
+      "breakpoints": true
     }
   ]
 }

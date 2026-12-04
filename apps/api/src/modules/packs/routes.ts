@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { packCreateSchema, packOpenSchema, packSellSchema } from "@pp/shared";
+import { materialTagSchema, materialUseSchema, packCreateSchema, packOpenSchema, packSellSchema } from "@pp/shared";
 import { requirePermission } from "../../middleware/auth";
 import { parse } from "../../middleware/validate";
 import { needBusiness } from "../../lib/isolation";
@@ -13,3 +13,5 @@ packRoutes.get("/code/:code", requirePermission("stock.view"), handler((req) => 
 packRoutes.post("/", requirePermission("stock.count"), handler(async (req, res) => { res.status(201); return svc.create(ctx(req), parse(packCreateSchema, req.body)); }));
 packRoutes.post("/:id/open", requirePermission("stock.count"), handler((req) => { const b = parse(packOpenSchema, req.body); return svc.open(ctx(req), String(req.params.id), b.take, b.materials); }));
 packRoutes.post("/:id/sell", requirePermission("sales.manage"), handler((req) => svc.sell(ctx(req), String(req.params.id), parse(packSellSchema, req.body).unitPricePaise)));
+packRoutes.post("/materials", requirePermission("packaging.manage"), handler(async (req, res) => { res.status(201); return svc.tagMaterial(ctx(req), parse(materialTagSchema, req.body)); }));
+packRoutes.post("/code/:code/use", requirePermission("packaging.manage"), handler((req) => svc.useByCode(ctx(req), String(req.params.code), parse(materialUseSchema, req.body).qty)));
