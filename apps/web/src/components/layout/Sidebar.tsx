@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { useActiveBusiness } from "@/lib/business";
 import { cn } from "@/lib/cn";
 import { Tr, useT } from "@/lib/i18n";
-import { navFor } from "@/lib/nav";
+import { isActiveItem, navFor } from "@/lib/nav";
 
 /** Every page the person can open, always visible with big labels. On phones it slides in from the left. */
 function Menu({ onNavigate }: { onNavigate?: () => void }) {
@@ -41,7 +41,7 @@ function Menu({ onNavigate }: { onNavigate?: () => void }) {
             {g.items.length > 1 && <div className="mb-1.5 px-3 text-[12.5px] font-semibold uppercase tracking-wide text-muted"><Tr>{g.title}</Tr></div>}
             <div className="space-y-0.5">
               {g.items.map((i) => {
-                const active = path === i.href || path.startsWith(`${i.href}/`);
+                const active = isActiveItem(path, i.href);
                 return (
                   <Link key={i.href} href={i.href} onClick={onNavigate} title={t(i.hint)}
                     className={cn("flex items-center gap-3 rounded-xl px-3 py-2.5 text-[16px] font-medium transition-colors", active ? "bg-primary text-white shadow-soft" : "text-text/80 hover:bg-line/[0.06] hover:text-text")}>

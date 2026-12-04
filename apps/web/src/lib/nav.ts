@@ -69,3 +69,10 @@ export function navFor(perms: Permission[], role: string, kind?: BusinessKind, a
 }
 
 export const groupOf = (path: string) => NAV.find((g) => g.items.some((i) => path === i.href || path.startsWith(`${i.href}/`)));
+
+/** True for the one menu item that best matches the page: /buy/new is New buy only, not Buy history as well. */
+export const isActiveItem = (path: string, href: string) => {
+  const hit = (h: string) => path === h || path.startsWith(`${h}/`);
+  if (!hit(href)) return false;
+  return !NAV.some((g) => g.items.some((o) => o.href.length > href.length && hit(o.href)));
+};
