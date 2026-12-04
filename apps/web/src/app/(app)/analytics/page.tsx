@@ -52,6 +52,7 @@ export default function AnalyticsPage() {
               { label: "Received from platforms", v: t.netPaise, kind: "total" },
               { label: "Cost of the items you sold", v: -t.cogsPaise, kind: "less" },
               ...(platformId ? [] : [{ label: "Other investments (rent, equipment...)", v: -t.otherPaise, kind: "less" as const }]),
+              ...(platformId || !t.discountsPaise ? [] : [{ label: "Discounts from shops (settled buys)", v: t.discountsPaise, kind: "total" as const }]),
               { label: "Profit", v: t.profitPaise, kind: "result" },
             ]} />
             {!platformId && (

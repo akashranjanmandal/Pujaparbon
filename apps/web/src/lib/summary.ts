@@ -1,6 +1,6 @@
 export interface Summary {
   range: { from: string; to: string };
-  totals: { tripsItemsPaise: number; tripsCostsPaise: number; otherPaise: number; grossPaise: number; feesPaise: number; netPaise: number; cogsPaise: number; orders: number; units: number; returnsPaise: number; returnOrders: number; cancelledOrders: number; moneyOutPaise: number; profitPaise: number; cashPaise: number };
+  totals: { discountsPaise: number; tripsItemsPaise: number; tripsCostsPaise: number; otherPaise: number; grossPaise: number; feesPaise: number; netPaise: number; cogsPaise: number; orders: number; units: number; returnsPaise: number; returnOrders: number; cancelledOrders: number; moneyOutPaise: number; profitPaise: number; cashPaise: number };
   compare: { profitPct: number; netPct: number; moneyOutPct: number; days: number };
   moneyOut: { itemsPaise: number; tripCosts: { kind: string; amountPaise: number }[]; other: { category: string; amountPaise: number }[] };
   platforms: { id: string; name: string; color: string; grossPaise: number; feesPaise: number; netPaise: number; cogsPaise: number; profitPaise: number; orders: number; units: number; feePct: number }[];

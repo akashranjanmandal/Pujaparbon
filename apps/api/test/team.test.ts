@@ -109,5 +109,8 @@ describe("paying a shop for a buy", () => {
     expect(dues.find((d: { name: string }) => d.name === "Kumar Traders").duePaise).toBe(0);
     const acc = (await t.asOwner.get("/api/v1/accounts?from=2020-01-01&to=2099-12-31")).body;
     expect(acc.total.discountsPaise).toBe(200000);
+    const home = (await t.asOwner.get(`/api/v1/insights/summary?from=2020-01-01&to=2099-12-31&businessId=${biz.id}`)).body.totals;
+    expect(home).toMatchObject({ discountsPaise: 200000 });
+    expect(home.profitPaise).toBe(200000); // nothing sold yet, so the settled discount is the whole profit
   });
 });

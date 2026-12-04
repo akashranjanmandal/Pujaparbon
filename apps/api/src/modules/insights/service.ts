@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import { istDateKey, istMinutes, monthsBetween, pctOver, previousRange, type DateRange } from "@pp/shared";
 import { db } from "../../db/client";
-import { employees, investments, platformReports, platformSales, platforms, products, stockMovements, tenants, tripCosts, trips, attendance } from "../../db/schema";
+import { employees, investments, platformReports, platformSales, platforms, products, stockMovements, tenants, tripCosts, trips, attendance, partyEntries } from "../../db/schema";
 import { levels } from "../stock/service";
 
 const num = (v: unknown) => Number(v ?? 0);
@@ -14,7 +14,7 @@ async function totalsFor(tenantId: string, r: DateRange, platformId?: string, bi
   const saleWhere = [eq(platformSales.tenantId, tenantId), gte(platformSales.orderDate, r.from), lte(platformSales.orderDate, r.to)];
   if (platformId) saleWhere.push(eq(platformSales.platformId, platformId));
   if (biz) saleWhere.push(inBiz(biz));
-  const [[sales], [trip], [other]] = await Promise.all([
+  const [[sales], [trip], [other], [disc]] = await Promise.all([
     db
       .select({
         dGross: sql<number>`coalesce(sum(case when ${platformSales.status} = 'DELIVERED' then ${platformSales.grossPaise} end), 0)`,
@@ -37,16 +37,22 @@ async function totalsFor(tenantId: string, r: DateRange, platformId?: string, bi
       .select({ amount: sql<number>`coalesce(sum(${investments.amountPaise}), 0)` })
       .from(investments)
       .where(and(eq(investments.tenantId, tenantId), gte(investments.date, r.from), lte(investments.date, r.to), ...(biz ? [eq(investments.businessId, biz)] : []))),
+    // Money a shop wrote off when a buy was settled for less than its bill.
+    db
+      .select({ amount: sql<number>`coalesce(sum(${partyEntries.amountPaise}), 0)` })
+      .from(partyEntries)
+      .where(and(eq(partyEntries.tenantId, tenantId), eq(partyEntries.kind, "DISCOUNT"), gte(partyEntries.date, r.from), lte(partyEntries.date, r.to), ...(biz ? [eq(partyEntries.businessId, biz)] : []))),
   ]);
+  const discountsPaise = platformId ? 0 : num(disc.amount);
   const t = {
     tripsItemsPaise: num(trip.items), tripsCostsPaise: num(trip.costs), trips: num(trip.n), otherPaise: num(other.amount),
     grossPaise: num(sales.dGross), feesPaise: num(sales.dFees), netPaise: num(sales.dNet), cogsPaise: num(sales.dCogs),
     orders: num(sales.dOrders), units: num(sales.dUnits), returnsPaise: num(sales.rGross), returnOrders: num(sales.rOrders), cancelledOrders: num(sales.cOrders),
   };
-  const moneyOut = t.tripsItemsPaise + t.tripsCostsPaise + t.otherPaise;
+  const moneyOut = t.tripsItemsPaise + t.tripsCostsPaise + t.otherPaise - discountsPaise;
   // With one platform selected only its own sales are shown; shared costs such as trips can't be split per platform.
-  const profit = t.netPaise - t.cogsPaise - (platformId ? 0 : t.otherPaise);
-  return { ...t, moneyOutPaise: platformId ? 0 : moneyOut, profitPaise: profit, cashPaise: platformId ? 0 : t.netPaise - moneyOut };
+  const profit = t.netPaise - t.cogsPaise - (platformId ? 0 : t.otherPaise) + discountsPaise;
+  return { ...t, discountsPaise, moneyOutPaise: platformId ? 0 : moneyOut, profitPaise: profit, cashPaise: platformId ? 0 : t.netPaise - moneyOut };
 }
 
 const shiftMonth = (m: string, n: number) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
