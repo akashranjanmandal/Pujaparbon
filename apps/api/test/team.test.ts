@@ -53,6 +53,9 @@ describe("packaging", () => {
     expect(r.items).toEqual([expect.objectContaining({ name: "Bottle", onHand: 10 })]);
     expect(JSON.stringify(r.items)).not.toMatch(/paise|cost|price/i);
     expect(r.needBuying.map((m: { name: string }) => m.name)).toEqual(["Boxes"]);
+    await t.asOwner.post("/api/v1/packaging/materials").send({ name: "Gift wrap", qty: 20, unit: "roll", extra: [{ title: "Colour", value: "Red" }, { title: "Size", value: "2 m" }] });
+    const w = (await t.asOwner.get("/api/v1/packaging")).body.materials.find((m: { name: string }) => m.name === "Gift wrap");
+    expect(w).toMatchObject({ unit: "roll", extra: [{ title: "Colour", value: "Red" }, { title: "Size", value: "2 m" }] });
   });
 });
 

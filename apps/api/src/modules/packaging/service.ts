@@ -16,7 +16,7 @@ export async function overview(tenantId: string, businessId: string) {
     db.select().from(packagingMaterials).where(and(eq(packagingMaterials.tenantId, tenantId), eq(packagingMaterials.businessId, businessId))).orderBy(packagingMaterials.name),
   ]);
   const items = prods.map((p) => ({ ...p, onHand: lv.get(p.id)?.qty ?? 0 })).filter((p) => p.onHand > 0);
-  const mats = materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit, qty: m.qty, minQty: m.minQty, low: m.qty <= m.minQty }));
+  const mats = materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit, qty: m.qty, minQty: m.minQty, extra: m.extra, low: m.qty <= m.minQty }));
   return { items, materials: mats, needBuying: mats.filter((m) => m.low) };
 }
 

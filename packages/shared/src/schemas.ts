@@ -287,6 +287,8 @@ export const materialSchema = z.object({
   /** At or below this count the item shows as "needs buying". */
   minQty: z.number().int().nonnegative().default(0),
   unit: text(20).default("pcs"),
+  /** Fields the owner adds himself: a title and its value, as many as he likes. */
+  extra: z.array(z.object({ title: text(40).min(1), value: text(120) })).max(20).default([]),
 });
 
 export type RoleInput = z.infer<typeof roleSchema>;

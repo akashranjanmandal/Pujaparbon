@@ -1,0 +1,1 @@
+ALTER TABLE `packaging_materials` ADD `extra` text DEFAULT '[]' NOT NULL;

@@ -363,6 +363,8 @@ export const packagingMaterials = sqliteTable("packaging_materials", {
   unit: text("unit").notNull().default("pcs"),
   qty: integer("qty").notNull().default(0),
   minQty: integer("min_qty").notNull().default(0),
+  /** Extra fields the owner made up, such as Size or Supplier: a title and its value. */
+  extra: text("extra", { mode: "json" }).$type<{ title: string; value: string }[]>().notNull().default(sql`'[]'`),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
