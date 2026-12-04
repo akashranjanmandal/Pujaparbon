@@ -54,6 +54,9 @@ export const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as con
 export const SALE_CHANNELS = ["SHOP", "HAAT", "MELA", "WHOLESALE"] as const;
 export type SaleChannel = (typeof SALE_CHANNELS)[number];
 export const PARTY_KINDS = ["CUSTOMER", "SUPPLIER"] as const;
+/** Units a buyer can pick; he can also type his own. */
+export const UNITS = ["pcs", "kg", "g", "quintal", "tonne", "litre", "ml", "dozen", "pair", "set", "packet", "box", "carton", "bag", "bundle", "bottle", "can", "roll", "sheet", "metre", "feet", "inch", "sq ft", "tray", "crate"] as const;
+
 export const ENTRY_KINDS = ["BILL", "PAYMENT", "ADVANCE"] as const;
 export const LOSS_REASONS = ["DAMAGED_RETURN", "WASTE", "SPOILAGE", "OTHER"] as const;
 export type LossReason = (typeof LOSS_REASONS)[number];

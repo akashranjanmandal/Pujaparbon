@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { tripSchema } from "@pp/shared";
+import { istDateKey, tripPaymentSchema, tripSchema } from "@pp/shared";
 import { requirePermission } from "../../middleware/auth";
 import { parse } from "../../middleware/validate";
 import { needBusiness } from "../../lib/isolation";
@@ -14,4 +14,6 @@ tripRoutes.post("/", handler(async (req, res) => {
   return trips.create(ctx(req), parse(tripSchema, req.body));
 }));
 tripRoutes.get("/:id", handler((req) => trips.get(ctx(req).tenantId, String(req.params.id))));
+tripRoutes.post("/:id/payments", handler((req) => trips.addPayment(ctx(req), String(req.params.id), parse(tripPaymentSchema, req.body))));
+tripRoutes.post("/:id/settle", handler((req) => trips.settle(ctx(req), String(req.params.id), istDateKey())));
 tripRoutes.delete("/:id", handler((req) => trips.remove(ctx(req), String(req.params.id))));

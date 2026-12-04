@@ -148,6 +148,7 @@ export const trips = sqliteTable(
     notes: text("notes"),
     basis: text("basis", { enum: ["VALUE", "QTY"] }).notNull().default("VALUE"),
     businessId: text("business_id"),
+    supplierId: text("supplier_id"),
     itemsPaise: integer("items_paise").notNull(),
     costsPaise: integer("costs_paise").notNull(),
     totalPaise: integer("total_paise").notNull(),
@@ -171,6 +172,7 @@ export const tripItems = sqliteTable("trip_items", {
   unitPricePaise: integer("unit_price_paise").notNull(),
   /** Set only when GST was added on top of the market price. */
   gstPct: real("gst_pct"),
+  gstIncluded: integer("gst_included", { mode: "boolean" }).notNull().default(false),
 });
 
 export const tripCosts = sqliteTable("trip_costs", {
@@ -463,7 +465,7 @@ export const partyEntries = sqliteTable(
     id: pk(),
     tenantId: tenant(),
     partyId: text("party_id").notNull().references(() => parties.id),
-    kind: text("kind", { enum: ["BILL", "PAYMENT", "ADVANCE"] }).notNull(),
+    kind: text("kind", { enum: ["BILL", "PAYMENT", "ADVANCE", "DISCOUNT"] }).notNull(),
     amountPaise: integer("amount_paise").notNull(),
     date: text("date").notNull(),
     businessId: text("business_id"),

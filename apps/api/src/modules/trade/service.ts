@@ -165,7 +165,7 @@ export async function listParties(tenantId: string, businessId: string) {
   return ps.map((p) => {
     const mine = es.filter((e) => e.partyId === p.id);
     const sum = (k: string) => num(mine.find((e) => e.kind === k)?.amount);
-    return { ...p, billedPaise: sum("BILL"), paidPaise: sum("PAYMENT"), advancePaise: sum("ADVANCE"), duePaise: sum("BILL") - sum("PAYMENT") - sum("ADVANCE") };
+    return { ...p, billedPaise: sum("BILL"), paidPaise: sum("PAYMENT"), advancePaise: sum("ADVANCE"), duePaise: sum("BILL") - sum("PAYMENT") - sum("ADVANCE") - sum("DISCOUNT") };
   });
 }
 
@@ -211,13 +211,14 @@ export async function accounts(tenantId: string, r: DateRange) {
   const biz = await db.select().from(businesses).where(eq(businesses.tenantId, tenantId)).orderBy(businesses.createdAt);
   const between = <T extends { date: unknown }>(col: T["date"]) => [gte(col as never, r.from), lte(col as never, r.to)];
   const salaries = await salaryByBusiness(tenantId, r);
-  const [s, rt, ls, ex, pm, ft] = await Promise.all([
+  const [s, rt, ls, ex, pm, ft, ds] = await Promise.all([
     db.select({ b: sales.businessId, total: sql<number>`sum(${sales.totalPaise})`, cost: sql<number>`sum(${sales.costPaise})`, n: sql<number>`count(*)` }).from(sales).where(and(eq(sales.tenantId, tenantId), ...between(sales.date))).groupBy(sales.businessId),
     db.select({ b: saleReturns.businessId, refund: sql<number>`sum(${saleReturns.refundPaise})`, goodCost: sql<number>`sum(case when ${saleReturns.condition} = 'GOOD' then ${saleReturns.costPaise} else 0 end)` }).from(saleReturns).where(and(eq(saleReturns.tenantId, tenantId), ...between(saleReturns.date))).groupBy(saleReturns.businessId),
     db.select({ b: losses.businessId, v: sql<number>`sum(${losses.valuePaise})` }).from(losses).where(and(eq(losses.tenantId, tenantId), ...between(losses.date))).groupBy(losses.businessId),
     db.select({ b: investments.businessId, v: sql<number>`sum(${investments.amountPaise})` }).from(investments).where(and(eq(investments.tenantId, tenantId), ...between(investments.date))).groupBy(investments.businessId),
     db.select({ net: sql<number>`coalesce(sum(${platformSales.netPaise}), 0)`, cost: sql<number>`coalesce(sum(${platformSales.costPaise}), 0)`, orders: sql<number>`count(*)` }).from(platformSales).where(and(eq(platformSales.tenantId, tenantId), eq(platformSales.status, "DELIVERED"), gte(platformSales.orderDate, r.from), lte(platformSales.orderDate, r.to))),
     db.select({ from: fundTransfers.fromBusinessId, to: fundTransfers.toBusinessId, v: fundTransfers.amountPaise }).from(fundTransfers).where(and(eq(fundTransfers.tenantId, tenantId), gte(fundTransfers.date, r.from), lte(fundTransfers.date, r.to))),
+    db.select({ b: partyEntries.businessId, v: sql<number>`sum(${partyEntries.amountPaise})` }).from(partyEntries).where(and(eq(partyEntries.tenantId, tenantId), eq(partyEntries.kind, "DISCOUNT"), ...between(partyEntries.date))).groupBy(partyEntries.businessId),
   ]);
   const online = biz.find((b) => b.kind === "ONLINE")?.id ?? null;
   const rowFor = (id: string | null) => {
@@ -229,12 +230,14 @@ export async function accounts(tenantId: string, r: DateRange) {
     const cogs = num(sale?.cost) + num(onl?.cost) - num(ret?.goodCost);
     const lossesPaise = num(pick(ls)?.v), expenses = num(pick(ex)?.v);
     const salariesPaise = salaries.get(id) ?? 0;
-    const profit = revenue - refunds - cogs - lossesPaise - expenses - salariesPaise;
+    /** Money a shop wrote off when a buy was settled for less than the bill. */
+    const discountsPaise = num(pick(ds)?.v);
+    const profit = revenue - refunds - cogs - lossesPaise - expenses - salariesPaise + discountsPaise;
     const fundNet = ft.filter((x) => x.to === id).reduce((a, x) => a + x.v, 0) - ft.filter((x) => x.from === id).reduce((a, x) => a + x.v, 0);
-    return { fundNetPaise: id === null ? 0 : fundNet, revenuePaise: revenue, refundsPaise: refunds, cogsPaise: cogs, lossesPaise, expensesPaise: expenses, salariesPaise, profitPaise: profit, marginPct: revenue ? Math.round((profit / revenue) * 1000) / 10 : 0, sales: num(sale?.n) + num(onl?.orders) };
+    return { fundNetPaise: id === null ? 0 : fundNet, discountsPaise, revenuePaise: revenue, refundsPaise: refunds, cogsPaise: cogs, lossesPaise, expensesPaise: expenses, salariesPaise, profitPaise: profit, marginPct: revenue ? Math.round((profit / revenue) * 1000) / 10 : 0, sales: num(sale?.n) + num(onl?.orders) };
   };
   const list = [...biz.map((b) => ({ id: b.id, name: b.name, kind: b.kind, color: b.color, ...rowFor(b.id) })), { id: null, name: "Not assigned to a business", kind: "NONE", color: "#6B7280", ...rowFor(null) }].filter((x) => x.id !== null || x.revenuePaise || x.lossesPaise || x.expensesPaise || x.refundsPaise || x.cogsPaise || x.salariesPaise);
-  const sum = (k: "revenuePaise" | "refundsPaise" | "cogsPaise" | "lossesPaise" | "expensesPaise" | "salariesPaise" | "profitPaise") => list.reduce((a, x) => a + x[k], 0);
-  const total = { revenuePaise: sum("revenuePaise"), refundsPaise: sum("refundsPaise"), cogsPaise: sum("cogsPaise"), lossesPaise: sum("lossesPaise"), expensesPaise: sum("expensesPaise"), salariesPaise: sum("salariesPaise"), profitPaise: sum("profitPaise") };
+  const sum = (k: "discountsPaise" | "revenuePaise" | "refundsPaise" | "cogsPaise" | "lossesPaise" | "expensesPaise" | "salariesPaise" | "profitPaise") => list.reduce((a, x) => a + x[k], 0);
+  const total = { discountsPaise: sum("discountsPaise"), revenuePaise: sum("revenuePaise"), refundsPaise: sum("refundsPaise"), cogsPaise: sum("cogsPaise"), lossesPaise: sum("lossesPaise"), expensesPaise: sum("expensesPaise"), salariesPaise: sum("salariesPaise"), profitPaise: sum("profitPaise") };
   return { range: r, businesses: list, total: { ...total, marginPct: total.revenuePaise ? Math.round((total.profitPaise / total.revenuePaise) * 1000) / 10 : 0 } };
 }

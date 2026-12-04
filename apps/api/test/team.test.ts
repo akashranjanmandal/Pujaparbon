@@ -89,3 +89,25 @@ describe("payroll", () => {
     expect((await t.asStaff.get("/api/v1/attendance/payroll")).status).toBe(403);
   });
 });
+
+describe("paying a shop for a buy", () => {
+  it("keeps the due on the buy, takes later payments, and turns a settled leftover into profit", async () => {
+    const t = await makeTenant();
+    const [biz] = (await t.asOwner.get("/api/v1/businesses")).body;
+    const shop = await t.asOwner.post("/api/v1/dues").send({ businessId: biz.id, name: "Kumar Traders", kind: "SUPPLIER" });
+    const buy = await t.asOwner.post("/api/v1/trips").send({
+      businessId: biz.id, date: "2026-11-10", supplierId: shop.body.id, paidPaise: 300000,
+      items: [{ newProduct: { name: "Cloth", category: "A", unit: "metre" }, qty: 100, linePaise: 1000000 }],
+    });
+    expect(buy.body).toMatchObject({ billPaise: 1000000, paidPaise: 300000, duePaise: 700000, place: "Kumar Traders" });
+    const later = await t.asOwner.post(`/api/v1/trips/${buy.body.id}/payments`).send({ amountPaise: 500000, date: "2026-11-15" });
+    expect(later.body.duePaise).toBe(200000);
+    expect((await t.asOwner.post(`/api/v1/trips/${buy.body.id}/payments`).send({ amountPaise: 300000, date: "2026-11-16" })).status).toBe(400);
+    const done = await t.asOwner.post(`/api/v1/trips/${buy.body.id}/settle`).send({});
+    expect(done.body).toMatchObject({ duePaise: 0, discountPaise: 200000 });
+    const dues = (await t.asOwner.get(`/api/v1/dues?businessId=${biz.id}`)).body;
+    expect(dues.find((d: { name: string }) => d.name === "Kumar Traders").duePaise).toBe(0);
+    const acc = (await t.asOwner.get("/api/v1/accounts?from=2020-01-01&to=2099-12-31")).body;
+    expect(acc.total.discountsPaise).toBe(200000);
+  });
+});

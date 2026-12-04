@@ -8,21 +8,25 @@ import { ArrowRight, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { COST_KINDS, adjustmentFromPrice, allocateTrip, formatINR, pctOver, priceFromPct, tripTotals, type AllocationBasis } from "@pp/shared";
 import { ProductField, type CatalogItem, type PickedProduct } from "@/components/ProductField";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { Button, Card, Field, Input, Segmented } from "@/components/ui/primitives";
+import { Button, Card, Field, Input, Segmented, Select } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { compactINR, todayKey } from "@/lib/format";
 import { BusinessSelect } from "@/components/BusinessSelect";
+import { Drawer } from "@/components/ui/Drawer";
+import { UnitSelect } from "@/components/UnitSelect";
 import { useAction, useBusinesses } from "@/lib/hooks";
 import { paise, rupeeStr } from "@/lib/money";
 
 type Mode = "adjust" | "pct" | "price";
-interface Line { id: number; product: PickedProduct | null; qty: string; paid: string; gst: boolean; gstPct: string; mode: Mode; value: string }
+type GstMode = "none" | "incl" | "excl";
+interface Line { id: number; product: PickedProduct | null; qty: string; paid: string; gstMode: GstMode; gstPct: string; gstAmt: string; gstBy: "pct" | "amt"; mode: Mode; value: string }
+interface Shop { id: string; name: string; kind: string }
 interface Cost { id: number; kind: string; label: string; amount: string; paidBy: string }
 interface Saved { id: string; code: string; totalPaise: number; items: { productId: string; name: string }[]; expectedProfitPaise: number }
 
 let seq = 1;
-const newLine = (): Line => ({ id: seq++, product: null, qty: "", paid: "", gst: false, gstPct: "18", mode: "pct", value: "" });
+const newLine = (): Line => ({ id: seq++, product: null, qty: "", paid: "", gstMode: "none", gstPct: "18", gstAmt: "", gstBy: "pct", mode: "pct", value: "" });
 const newCost = (kind = "Travel"): Cost => ({ id: seq++, kind, label: "", amount: "", paidBy: "" });
 
 export default function NewBuyPage() {
@@ -31,7 +35,11 @@ export default function NewBuyPage() {
   const basis: AllocationBasis = "QTY";
   const { data: cat } = useQuery({ queryKey: ["products", ""], queryFn: () => api.get<{ items: CatalogItem[]; categories: { name: string }[] }>("/products") });
   const [date, setDate] = useState(todayKey());
-  const [place, setPlace] = useState("");
+  const [shopId, setShopId] = useState("");
+  const [addShop, setAddShop] = useState(false);
+  const [paidNow, setPaidNow] = useState("");
+  const { data: shops } = useQuery({ queryKey: ["dues"], queryFn: () => api.get<Shop[]>("/dues") });
+  const suppliers = (shops ?? []).filter((p) => p.kind === "SUPPLIER");
   const ab0 = useActiveBusiness();
   const [businessId, setBusinessId] = useState(ab0.id ?? "");
   const { data: biz } = useBusinesses();
@@ -45,8 +53,13 @@ export default function NewBuyPage() {
   const calc = useMemo(() => {
     const filled = lines.map((l) => {
       const rawPaise = paise(l.paid);
-      const gstPct = l.gst ? Math.max(0, Number(l.gstPct) || 0) : 0;
-      return { l, qty: Math.max(0, Math.round((Number(l.qty) || 0) * 1000) / 1000), rawPaise, gstPct, linePaise: Math.round(rawPaise * (1 + gstPct / 100)) };
+      // Included: the price already holds the GST (it only shows in the breakdown). Excluded: GST is added on top, by % or by amount.
+      let gstPaise = 0;
+      if (l.gstMode === "incl") { const p = Math.max(0, Number(l.gstPct) || 0); gstPaise = rawPaise - Math.round(rawPaise / (1 + p / 100)); }
+      if (l.gstMode === "excl") gstPaise = l.gstBy === "amt" ? paise(l.gstAmt) : Math.round(rawPaise * (Math.max(0, Number(l.gstPct) || 0) / 100));
+      const gstPct = rawPaise > 0 ? (l.gstMode === "excl" && l.gstBy === "amt" ? (gstPaise / rawPaise) * 100 : l.gstMode === "none" ? 0 : Math.max(0, Number(l.gstPct) || 0)) : 0;
+      const linePaise = l.gstMode === "excl" ? rawPaise + gstPaise : rawPaise;
+      return { l, qty: Math.max(0, Math.round((Number(l.qty) || 0) * 1000) / 1000), rawPaise, gstPct, gstPaise, linePaise };
     });
     const usable = filled.filter((f) => f.qty > 0);
     const costRows = costs.map((c) => ({ amountPaise: paise(c.amount) })).filter((c) => c.amountPaise > 0);
@@ -68,35 +81,39 @@ export default function NewBuyPage() {
     const priced = rows.filter((r) => r.qty > 0 && r.price > 0);
     const expectedSales = priced.reduce((s, r) => s + r.qty * r.price, 0);
     const allPriced = rows.filter((r) => r.qty > 0).length === priced.length && priced.length > 0;
-    return { rows, totals, expectedSales, allPriced, pricedCost: priced.reduce((s, r) => s + r.landed, 0), unpriced: rows.filter((r) => r.qty > 0 && r.price === 0).length };
+    const gstTotal = rows.reduce((a, x) => a + x.gstPaise, 0);
+    const beforeGst = rows.reduce((a, x) => a + (x.l.gstMode === "incl" ? x.linePaise - x.gstPaise : x.rawPaise), 0);
+    return { rows, totals, gstTotal, beforeGst, expectedSales, allPriced, pricedCost: priced.reduce((s, r) => s + r.landed, 0), unpriced: rows.filter((r) => r.qty > 0 && r.price === 0).length };
   }, [lines, costs]);
 
   const setLine = (id: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   const setCost = (id: number, patch: Partial<Cost>) => setCosts((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   const applyToAll = () => setLines((ls) => ls.map((l) => ({ ...l, mode: "pct", value: bulkPct })));
 
+  const due = Math.max(0, calc.totals.itemsPaise - (paidNow.trim() === "" ? calc.totals.itemsPaise : Math.min(paise(paidNow), calc.totals.itemsPaise)));
   const problems: string[] = [];
   lines.forEach((l, i) => {
     if (!l.product) return problems.push(`Item ${i + 1}: choose or type the item`);
     if (!l.product.id && !l.product.category.trim()) problems.push(`${l.product.name}: type a category`);
     if (!(Number(l.qty) > 0)) problems.push(`${l.product.name}: how many ${l.product.unit || "pieces"}?`);
+    if (!l.product.id && !l.product.unit.trim()) problems.push(`${l.product.name}: choose a unit`);
     if (l.paid.trim() === "") problems.push(`${l.product.name}: how much did you pay for them?`);
   });
 
   const save = useAction(
     () =>
       api.post<Saved>("/trips", {
-        date, place: place || undefined, businessId: businessId || undefined, notes: notes || undefined,
+        date, businessId: businessId || undefined, supplierId: shopId || undefined, paidPaise: shopId && paidNow.trim() !== "" ? paise(paidNow) : undefined, notes: notes || undefined,
         items: calc.rows.map((r) => ({
           ...(r.l.product!.id ? { productId: r.l.product!.id } : { newProduct: { name: r.l.product!.name, category: r.l.product!.category.trim(), unit: r.l.product!.unit || "pcs" } }),
-          qty: r.qty, linePaise: r.rawPaise, gstPct: r.gstPct || undefined, unitPricePaise: r.price,
+          qty: r.qty, linePaise: r.rawPaise, gstPct: r.gstPct || undefined, gstIncluded: r.l.gstMode === "incl", unitPricePaise: r.price,
         })),
         costs: costs.filter((c) => paise(c.amount) > 0).map((c) => ({ kind: c.kind.trim() || "Other", label: c.label || undefined, amountPaise: paise(c.amount), paidBy: c.paidBy || undefined })),
       }),
-    { success: "Saved. Stock and prices are updated.", invalidate: ["products", "trips"], onSuccess: (r) => { setSaved(r); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+    { success: "Saved. Stock and prices are updated.", invalidate: ["products", "trips", "dues"], onSuccess: (r) => { setSaved(r); window.scrollTo({ top: 0, behavior: "smooth" }); } },
   );
 
-  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setPlace(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
+  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setShopId(""); setPaidNow(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
 
   return (
     <div>
@@ -108,7 +125,12 @@ export default function NewBuyPage() {
             <div className="grid gap-4 p-6 sm:grid-cols-3">
               <Field label="Paid by which business?" className="sm:col-span-3"><BusinessSelect value={businessId} onChange={setBusinessId} list={biz} none="Shared / not sure" /></Field>
               <Field label="Date"><Input type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} /></Field>
-              <Field label="Where did you buy?" className="sm:col-span-2"><Input value={place} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. Barabazar wholesale" /></Field>
+              <Field label="Which shop did you buy from?" className="sm:col-span-2">
+                <div className="flex gap-2">
+                  <Select value={shopId} onChange={(e) => setShopId(e.target.value)}><option value="">Not saved / paid in full</option>{suppliers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+                  <Button type="button" icon={<Plus className="h-4 w-4" />} onClick={() => setAddShop(true)}>Add shop</Button>
+                </div>
+              </Field>
             </div>
           </Card>
 
@@ -129,15 +151,23 @@ export default function NewBuyPage() {
                       onChange={(p) => setLine(r.l.id, p?.id && p.sellingPricePaise ? { product: p, mode: "price", value: rupeeStr(p.sellingPricePaise) } : { product: p })}
                     />
                     <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      {r.l.product && !r.l.product.id && <Field label="Unit" className="col-span-2 sm:col-span-3"><UnitSelect value={r.l.product.unit} onChange={(u) => setLine(r.l.id, { product: { ...r.l.product!, unit: u } })} /></Field>}
                       <Field label={`How many ${r.l.product?.unit && r.l.product.unit !== "pcs" ? r.l.product.unit : "pieces"}?`}><Input inputMode="decimal" value={r.l.qty} onChange={(e) => setLine(r.l.id, { qty: e.target.value.replace(/[^\d.]/g, "") })} placeholder="100" /></Field>
                       <Field label="Total you paid (₹)" className="col-span-1 sm:col-span-2"><Input inputMode="decimal" value={r.l.paid} onChange={(e) => setLine(r.l.id, { paid: e.target.value })} placeholder="1000" /></Field>
                     </div>
                     <div className="mt-3">
-                      <div className="mb-1.5 text-[14px] font-semibold">Add GST on top of this price?</div>
-                      <div className="flex flex-wrap items-center gap-3">
-                        <Segmented value={r.l.gst ? "yes" : "no"} onChange={(v) => setLine(r.l.id, { gst: v === "yes" })} options={[{ value: "no", label: "No, already included" }, { value: "yes", label: "Yes, add GST" }]} />
-                        {r.l.gst && <div className="flex items-center gap-2"><Input inputMode="decimal" className="w-24" value={r.l.gstPct} onChange={(e) => setLine(r.l.id, { gstPct: e.target.value })} aria-label="GST percentage" /><span className="text-[15px] text-muted">% GST{r.gstPct > 0 && r.rawPaise > 0 ? ` = ${formatINR(r.linePaise - r.rawPaise)} added` : ""}</span></div>}
-                      </div>
+                      <div className="mb-1.5 text-[14px] font-semibold">Is there GST on this item?</div>
+                      <Segmented value={r.l.gstMode} onChange={(v) => setLine(r.l.id, { gstMode: v })} options={[{ value: "none", label: "No GST" }, { value: "incl", label: "Price includes GST" }, { value: "excl", label: "Price excludes GST" }]} />
+                      {r.l.gstMode === "incl" && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2"><Input inputMode="decimal" className="w-24" value={r.l.gstPct} onChange={(e) => setLine(r.l.id, { gstPct: e.target.value })} aria-label="GST percentage" /><span className="text-[15px] text-muted">% GST{r.rawPaise > 0 ? ` · ${formatINR(r.rawPaise - r.gstPaise)} + ${formatINR(r.gstPaise)} GST = ${formatINR(r.rawPaise)}` : ""}</span></div>
+                      )}
+                      {r.l.gstMode === "excl" && (
+                        <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
+                          <Field label="GST %"><Input inputMode="decimal" value={r.l.gstBy === "pct" ? r.l.gstPct : r.rawPaise ? String(Math.round(r.gstPct * 100) / 100) : ""} onChange={(e) => setLine(r.l.id, { gstBy: "pct", gstPct: e.target.value })} placeholder="18" /></Field>
+                          <Field label="or GST amount ₹"><Input inputMode="decimal" value={r.l.gstBy === "amt" ? r.l.gstAmt : r.gstPaise ? String(r.gstPaise / 100) : ""} onChange={(e) => setLine(r.l.id, { gstBy: "amt", gstAmt: e.target.value })} placeholder="180" /></Field>
+                          {r.rawPaise > 0 && <p className="col-span-2 text-[14.5px] text-muted">{formatINR(r.rawPaise)} + {formatINR(r.gstPaise)} GST = <b className="text-text">{formatINR(r.linePaise)}</b></p>}
+                        </div>
+                      )}
                     </div>
 
                     {r.qty > 0 && r.linePaise > 0 && (
@@ -210,6 +240,17 @@ export default function NewBuyPage() {
               <Field label="Notes (optional)"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember about this trip" /></Field>
             </div>
           </Card>
+
+          {/* payment to the shop */}
+          {shopId && (
+            <Card title="3. How much did you pay the shop?" subtitle="Pay part now and the rest later. The rest stays as a due on this buy.">
+              <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-6">
+                <Field label="Bill (items with GST)"><div className="flex h-11 items-center text-[20px] font-semibold">{formatINR(calc.totals.itemsPaise, { decimals: false })}</div></Field>
+                <Field label="Paid now (₹)" hint="Leave empty if you paid all."><Input inputMode="decimal" value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder={rupeeStr(calc.totals.itemsPaise)} /></Field>
+                <Field label="Still due"><div className={cn("flex h-11 items-center text-[20px] font-semibold", due > 0 ? "text-peach" : "text-leaf")}>{formatINR(due, { decimals: false })}</div></Field>
+              </div>
+            </Card>
+          )}
         </div>
 
         {/* live summary */}
@@ -229,6 +270,13 @@ export default function NewBuyPage() {
                   ))}
                 </div>
               )}
+              <div>
+                <div className="mb-2 text-[14px] font-semibold">Bill breakdown</div>
+                {([["Items before GST", calc.beforeGst], ["GST", calc.gstTotal], ["Bill from the shop", calc.totals.itemsPaise]] as const).map(([k, v], i) => (
+                  <div key={k} className={cn("flex justify-between py-1 text-[15px]", i === 2 && "border-t border-line/10 pt-2 font-semibold")}><span className={i === 2 ? "" : "text-muted"}>{k}</span><span>{formatINR(v, { decimals: false })}</span></div>
+                ))}
+                {shopId && <><div className="flex justify-between py-1 text-[15px]"><span className="text-muted">Paid now</span><span>{formatINR(calc.totals.itemsPaise - due, { decimals: false })}</span></div><div className="flex justify-between py-1 text-[15px] font-semibold"><span>Due to the shop</span><span className={due > 0 ? "text-peach" : "text-leaf"}>{formatINR(due, { decimals: false })}</span></div></>}
+              </div>
               <p className="text-[13.5px] text-muted">Trip costs are shared equally over every piece you bought.</p>
               {calc.expectedSales > 0 && (
                 <div className="rounded-2xl bg-peach-tint p-4">
@@ -252,7 +300,18 @@ export default function NewBuyPage() {
           </Card>
         </aside>
       </div>
+      {addShop && <AddShop businessId={businessId} onClose={() => setAddShop(false)} onAdded={(id) => setShopId(id)} />}
     </div>
+  );
+}
+
+function AddShop({ businessId, onClose, onAdded }: { businessId: string; onClose: () => void; onAdded: (id: string) => void }) {
+  const [f, setF] = useState({ name: "", phone: "" });
+  const save = useAction(() => api.post<{ id: string }>("/dues", { businessId: businessId || undefined, name: f.name, kind: "SUPPLIER", phone: f.phone || undefined }), { success: "Shop added", invalidate: ["dues"], onSuccess: (r) => { onAdded(r.id); onClose(); } });
+  return (
+    <Drawer open onClose={onClose} title="Add a shop" subtitle="The shop you buy from. Its bills and payments show on the Dues page." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={f.name.trim().length < 2} onClick={() => save.mutate(undefined)}>Add</Button></>}>
+      <div className="grid gap-4"><Field label="Shop name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Kumar Traders, Barabazar" /></Field><Field label="Phone (optional)"><Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field></div>
+    </Drawer>
   );
 }
 

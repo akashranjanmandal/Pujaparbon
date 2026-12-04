@@ -51,8 +51,9 @@ export const tripItemSchema = z
     qty,
     /** What he paid in total for all pieces of this line. */
     linePaise: paise,
-    /** Only when the market price does NOT include GST: the percentage added on top. */
+    /** GST percentage. Included: already inside linePaise (breakdown only). Excluded: added on top of linePaise. */
     gstPct: z.number().min(0).max(100).optional(),
+    gstIncluded: z.boolean().default(false),
     /** Selling price per piece he decided on (0 = leave unchanged). */
     unitPricePaise: paise.default(0),
   })
@@ -73,9 +74,15 @@ export const tripSchema = z.object({
   basis: z.enum(["VALUE", "QTY"]).default("QTY"),
   /** Which business paid for this trip. */
   businessId: id,
+  /** The shop he bought from (a supplier on the Dues page). */
+  supplierId: id.optional(),
+  /** Paid at the shop now. The rest stays due and is paid later against this buy. */
+  paidPaise: paise.optional(),
   items: z.array(tripItemSchema).min(1, "Add at least one item"),
   costs: z.array(tripCostSchema).default([]),
 });
+
+export const tripPaymentSchema = z.object({ amountPaise: paise.refine((n) => n > 0, "Enter an amount"), date: dateKey });
 
 /* ── Businesses and places ── */
 export const businessSchema = z.object({ name: text(60).min(2), kind: z.enum(BUSINESS_KINDS), color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#B45309") });
@@ -273,6 +280,7 @@ export type RoleInput = z.infer<typeof roleSchema>;
 export type MaterialInput = z.infer<typeof materialSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ProductInput = z.infer<typeof productSchema>;
+export type TripPaymentInput = z.infer<typeof tripPaymentSchema>;
 export type TripInput = z.infer<typeof tripSchema>;
 export type CheckInInput = z.infer<typeof checkInSchema>;
 export type EmployeeInput = z.infer<typeof employeeSchema>;

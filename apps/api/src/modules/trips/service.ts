@@ -1,8 +1,8 @@
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import { allocateTrip, pctOver, tripTotals, type TripInput } from "@pp/shared";
-import { productsIn, requireBusiness } from "../../lib/isolation";
+import { allocateTrip, pctOver, tripTotals, type TripInput, type TripPaymentInput } from "@pp/shared";
+import { partyIn, productsIn, requireBusiness } from "../../lib/isolation";
 import { db } from "../../db/client";
-import { products, stockMovements, tripCosts, tripItems, trips } from "../../db/schema";
+import { partyEntries, products, stockMovements, tripCosts, tripItems, trips } from "../../db/schema";
 import { audit } from "../../lib/audit";
 import { newProductCode, newTripCode } from "../../lib/codes";
 import { badRequest, conflict, notFound } from "../../lib/errors";
@@ -11,8 +11,8 @@ import { levels, recordMovement } from "../stock/service";
 
 type Ctx = Pick<AuthContext, "tenantId" | "userId">;
 
-/** GST is added only when the market price did not include it. */
-const withGst = (linePaise: number, gstPct?: number) => (gstPct ? Math.round(linePaise * (1 + gstPct / 100)) : linePaise);
+/** GST is added on top only when the price he typed excludes it; an included GST is already inside the price. */
+const withGst = (linePaise: number, gstPct?: number, included?: boolean) => (gstPct && !included ? Math.round(linePaise * (1 + gstPct / 100)) : linePaise);
 
 /**
  * Saving a buy: creates any new products (the owner invents categories as he goes), spreads the trip costs over the
@@ -20,10 +20,12 @@ const withGst = (linePaise: number, gstPct?: number) => (gstPct ? Math.round(lin
  */
 export async function create(c: Ctx, input: TripInput) {
   await requireBusiness(db, c.tenantId, input.businessId);
+  const supplier = input.supplierId ? await partyIn(db, c.tenantId, input.businessId, input.supplierId) : null;
+  if (supplier && supplier.kind !== "SUPPLIER") throw badRequest(`${supplier.name} is a customer, not a shop you buy from`);
   await productsIn(db, c.tenantId, input.businessId, input.items.flatMap((i) => (i.productId ? [i.productId] : [])));
   const id = await db.transaction(async (tx) => {
     // Resolve every line to a product, creating new ones.
-    const resolved: { productId: string; qty: number; linePaise: number; unitPricePaise: number; gstPct: number | null }[] = [];
+    const resolved: { productId: string; qty: number; linePaise: number; unitPricePaise: number; gstPct: number | null; gstIncluded: boolean }[] = [];
     const seen = new Set<string>();
     for (const item of input.items) {
       let productId = item.productId;
@@ -43,7 +45,7 @@ export async function create(c: Ctx, input: TripInput) {
       }
       if (seen.has(productId!)) throw badRequest("The same product is listed twice. Combine them into one line.");
       seen.add(productId!);
-      resolved.push({ productId: productId!, qty: item.qty, linePaise: withGst(item.linePaise, item.gstPct), unitPricePaise: item.unitPricePaise, gstPct: item.gstPct || null });
+      resolved.push({ productId: productId!, qty: item.qty, linePaise: withGst(item.linePaise, item.gstPct, item.gstIncluded), unitPricePaise: item.unitPricePaise, gstPct: item.gstPct || null, gstIncluded: !!item.gstPct && item.gstIncluded });
     }
 
     const lines = resolved.map((r) => ({ qty: r.qty, linePaise: r.linePaise }));
@@ -53,7 +55,7 @@ export async function create(c: Ctx, input: TripInput) {
     const [trip] = await tx
       .insert(trips)
       .values({
-        tenantId: c.tenantId, code: await newTripCode(tx, c.tenantId), businessId: input.businessId, date: input.date, title: input.title ?? null, place: input.place ?? null, notes: input.notes ?? null,
+        tenantId: c.tenantId, code: await newTripCode(tx, c.tenantId), businessId: input.businessId, date: input.date, title: input.title ?? null, place: supplier?.name ?? input.place ?? null, supplierId: supplier?.id ?? null, notes: input.notes ?? null,
         basis: input.basis, itemsPaise: totals.itemsPaise, costsPaise: totals.costsPaise, totalPaise: totals.totalPaise, createdById: c.userId,
       })
       .returning();
@@ -65,14 +67,56 @@ export async function create(c: Ctx, input: TripInput) {
       const s = split[i];
       await tx.insert(tripItems).values({
         tripId: trip.id, productId: r.productId, qty: r.qty, linePaise: r.linePaise, extraPaise: s.extraPaise, landedPaise: s.landedPaise,
-        unitCostPaise: s.unitCostPaise, unitPricePaise: r.unitPricePaise, gstPct: r.gstPct,
+        unitCostPaise: s.unitCostPaise, unitPricePaise: r.unitPricePaise, gstPct: r.gstPct, gstIncluded: r.gstIncluded,
       });
       await recordMovement(tx, c, { productId: r.productId, qty: r.qty, valuePaise: s.landedPaise, type: "BUY", refType: "trip", refId: trip.id, note: `Bought${input.place ? ` at ${input.place}` : ""}` });
       if (r.unitPricePaise > 0) await tx.update(products).set({ sellingPricePaise: r.unitPricePaise }).where(eq(products.id, r.productId));
     }
+    if (supplier) {
+      const paid = Math.min(input.paidPaise ?? totals.itemsPaise, totals.itemsPaise);
+      const entry = { tenantId: c.tenantId, partyId: supplier.id, businessId: input.businessId, date: input.date, refType: "trip", refId: trip.id, createdById: c.userId };
+      await tx.insert(partyEntries).values({ ...entry, kind: "BILL", amountPaise: totals.itemsPaise, note: "Bill for this buy" });
+      if (paid > 0) await tx.insert(partyEntries).values({ ...entry, kind: "PAYMENT", amountPaise: paid, note: "Paid at the shop" });
+    }
     await audit(tx, c, "trip.create", "trip", trip.id, { totalPaise: totals.totalPaise, items: resolved.length });
     return trip.id;
   });
+  return get(c.tenantId, id);
+}
+
+/** What the shop is owed for this buy: the bill, what was paid, any settled discount, and what is still due. */
+async function dueOf(tripId: string) {
+  const rows = await db.select().from(partyEntries).where(and(eq(partyEntries.refType, "trip"), eq(partyEntries.refId, tripId))).orderBy(partyEntries.date, partyEntries.createdAt);
+  const sum = (k: string) => rows.filter((r) => r.kind === k).reduce((a, r) => a + r.amountPaise, 0);
+  const billPaise = sum("BILL");
+  const paidPaise = sum("PAYMENT");
+  const discountPaise = sum("DISCOUNT");
+  return { billPaise, paidPaise, discountPaise, duePaise: rows.length ? billPaise - paidPaise - discountPaise : 0, payments: rows.filter((r) => r.kind !== "BILL").map((r) => ({ id: r.id, kind: r.kind, amountPaise: r.amountPaise, date: r.date })) };
+}
+
+async function openTrip(c: Ctx, id: string) {
+  const [trip] = await db.select().from(trips).where(and(eq(trips.id, id), eq(trips.tenantId, c.tenantId)));
+  if (!trip?.supplierId) throw notFound("Buy with a shop");
+  return trip;
+}
+
+/** A later payment to the shop for this buy. It cannot go past what is due. */
+export async function addPayment(c: Ctx, id: string, i: TripPaymentInput) {
+  const trip = await openTrip(c, id);
+  const { duePaise } = await dueOf(id);
+  if (i.amountPaise > duePaise) throw badRequest("That is more than what is due on this buy");
+  await db.insert(partyEntries).values({ tenantId: c.tenantId, partyId: trip.supplierId!, businessId: trip.businessId, kind: "PAYMENT", amountPaise: i.amountPaise, date: i.date, refType: "trip", refId: id, createdById: c.userId, note: "Paid later" });
+  await audit(db, c, "trip.payment", "trip", id, { amountPaise: i.amountPaise });
+  return get(c.tenantId, id);
+}
+
+/** Both sides agree to close the buy: whatever is still due is written off, and it counts as profit. */
+export async function settle(c: Ctx, id: string, date: string) {
+  const trip = await openTrip(c, id);
+  const { duePaise } = await dueOf(id);
+  if (duePaise <= 0) throw badRequest("Nothing is due on this buy");
+  await db.insert(partyEntries).values({ tenantId: c.tenantId, partyId: trip.supplierId!, businessId: trip.businessId, kind: "DISCOUNT", amountPaise: duePaise, date, refType: "trip", refId: id, createdById: c.userId, note: "Settled with the shop" });
+  await audit(db, c, "trip.settle", "trip", id, { discountPaise: duePaise });
   return get(c.tenantId, id);
 }
 
@@ -83,7 +127,7 @@ export async function get(tenantId: string, ref: string) {
     db
       .select({
         id: tripItems.id, productId: products.id, name: products.name, category: products.category, unit: products.unit, code: products.code, qty: tripItems.qty,
-        linePaise: tripItems.linePaise, extraPaise: tripItems.extraPaise, landedPaise: tripItems.landedPaise, unitCostPaise: tripItems.unitCostPaise, unitPricePaise: tripItems.unitPricePaise,
+        linePaise: tripItems.linePaise, extraPaise: tripItems.extraPaise, landedPaise: tripItems.landedPaise, unitCostPaise: tripItems.unitCostPaise, unitPricePaise: tripItems.unitPricePaise, gstPct: tripItems.gstPct, gstIncluded: tripItems.gstIncluded,
       })
       .from(tripItems)
       .innerJoin(products, eq(products.id, tripItems.productId))
@@ -93,8 +137,9 @@ export async function get(tenantId: string, ref: string) {
   const lv = await levels(db, tenantId, items.map((i) => i.productId));
   const withStock = items.map((i) => ({ ...i, pct: pctOver(i.unitCostPaise, i.unitPricePaise), onHand: lv.get(i.productId)?.qty ?? 0 }));
   const sellValue = items.reduce((s, i) => s + i.qty * i.unitPricePaise, 0);
+  const money = await dueOf(trip.id);
   return {
-    ...trip, items: withStock, costs,
+    ...trip, items: withStock, costs, ...money,
     expectedSalesPaise: sellValue,
     expectedProfitPaise: sellValue - trip.totalPaise,
     expectedMarginPct: pctOver(trip.totalPaise, sellValue),
@@ -134,6 +179,7 @@ export async function remove(c: Ctx, id: string) {
       if ((lv.get(i.productId)?.qty ?? 0) < i.qty) throw conflict("Part of this buy has already been sold or counted away, so it cannot be deleted.");
     }
     await tx.delete(stockMovements).where(and(eq(stockMovements.refType, "trip"), eq(stockMovements.refId, id)));
+    await tx.delete(partyEntries).where(and(eq(partyEntries.refType, "trip"), eq(partyEntries.refId, id)));
     await tx.delete(tripItems).where(eq(tripItems.tripId, id));
     await tx.delete(tripCosts).where(eq(tripCosts.tripId, id));
     await tx.delete(trips).where(eq(trips.id, id));
