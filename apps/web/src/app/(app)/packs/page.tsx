@@ -25,6 +25,7 @@ export default function PacksPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const flip = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<Row[]>("/packs/summary") });
+  const mats = useQuery({ queryKey: ["packaging"], queryFn: () => api.get<{ materials: Mat[] }>("/packaging"), enabled: can("packaging.view"), refetchInterval: 15_000 });
   const list = useQuery({ queryKey: ["packs", "list", status], queryFn: () => api.get<Pack[]>(`/packs?status=${status}`) });
   return (
     <div className="space-y-6">
@@ -42,6 +43,21 @@ export default function PacksPage() {
           ))}
         </div>
       </Card>
+
+      {mats.data && (
+        <Card title="Packing materials" subtitle="Boxes, tape and other packing things in stock right now.">
+          <div className="divide-y divide-line/10">
+            {mats.data.materials.length === 0 && <p className="p-6 text-muted">No packing materials added yet.</p>}
+            {mats.data.materials.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 p-4 sm:px-6">
+                <div className="text-[17px] font-semibold">{m.name}</div>
+                <div className="flex items-center gap-3">{m.low && <Badge tone="orange">Running low</Badge>}<span className="text-[20px] font-semibold">{m.qty.toLocaleString("en-IN")} <span className="text-[14px] font-normal text-muted">{m.unit}</span></span></div>
+              </div>
+            ))}
+          </div>
+          <div className="px-4 pb-4 sm:px-6"><Link href="/packaging" className="text-[14.5px] font-semibold text-primary hover:underline">Update packing materials</Link></div>
+        </Card>
+      )}
 
       <Card title="Barcodes" action={<Segmented value={status} onChange={setStatus} options={[{ value: "IN_STOCK", label: "On shelf" }, { value: "OPENED", label: "Opened" }, { value: "SOLD", label: "Sold" }]} />}>
         {status === "IN_STOCK" && !!list.data?.length && (
