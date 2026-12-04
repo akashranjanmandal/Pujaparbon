@@ -22,6 +22,8 @@ export default function PacksPage() {
   const [status, setStatus] = useState<"IN_STOCK" | "OPENED" | "SOLD">("IN_STOCK");
   const [adding, setAdding] = useState(false);
   const [sheet, setSheet] = useState<Label[] | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const flip = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<Row[]>("/packs/summary") });
   const list = useQuery({ queryKey: ["packs", "list", status], queryFn: () => api.get<Pack[]>(`/packs?status=${status}`) });
   return (
@@ -42,13 +44,17 @@ export default function PacksPage() {
       </Card>
 
       <Card title="Barcodes" action={<Segmented value={status} onChange={setStatus} options={[{ value: "IN_STOCK", label: "On shelf" }, { value: "OPENED", label: "Opened" }, { value: "SOLD", label: "Sold" }]} />}>
-        <div className="flex justify-end px-4 pt-2 sm:px-6">
-          {status === "IN_STOCK" && !!list.data?.length && <Button size="sm" icon={<Printer className="h-4 w-4" />} onClick={() => setSheet(list.data!.map(toLabel))}>Print all {list.data.length}</Button>}
-        </div>
+        {status === "IN_STOCK" && !!list.data?.length && (
+          <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-2 sm:px-6">
+            <Button size="sm" variant="ghost" onClick={() => setPicked(picked.size === list.data!.length ? new Set() : new Set(list.data!.map((p) => p.id)))}>{picked.size === list.data.length ? "Clear all" : "Select all"}</Button>
+            <Button size="sm" variant="primary" disabled={picked.size === 0} icon={<Printer className="h-4 w-4" />} onClick={() => setSheet(list.data!.filter((p) => picked.has(p.id)).map(toLabel))}>Print selected ({picked.size})</Button>
+          </div>
+        )}
         <div className="divide-y divide-line/10">
           {list.data?.length === 0 && <p className="p-6 text-muted">Nothing here.</p>}
           {list.data?.map((p) => (
             <div key={p.id} className="flex items-center gap-3 p-4 sm:px-6">
+              {status === "IN_STOCK" && <input type="checkbox" checked={picked.has(p.id)} onChange={() => flip(p.id)} className="h-5 w-5 shrink-0 accent-[var(--primary,#3b6a8f)]" aria-label={`Select ${p.code}`} />}
               <div className="min-w-0 flex-1"><div className="text-[16px] font-semibold">{p.productName}</div><div className="text-[14px] text-muted">{p.kind === "BOX" ? `Box of ${p.qty} ${p.unit}` : `1 ${p.unit}`}</div></div>
               <span className="font-mono text-[15px] tracking-wider">{p.code}</span>
               <Badge tone={p.status === "IN_STOCK" ? "green" : "muted"}>{p.kind === "BOX" ? "Box" : "Item"}</Badge>

@@ -27,7 +27,7 @@ export function LabelSheet({ labels, title, onClose }: { labels: Label[]; title:
             <Button variant="ghost" icon={<X className="h-4 w-4" />} onClick={onClose}>Close</Button>
           </div>
         </div>
-        <div className="print-area grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="print-area grid grid-cols-2 gap-2 sm:grid-cols-3 print:grid-cols-4">
           {labels.map((l) => (
             <div key={l.code} className="label break-inside-avoid rounded-lg border border-black/30 bg-white p-3 text-black">
               <div className="truncate text-[13px] font-semibold">{l.name}</div>
