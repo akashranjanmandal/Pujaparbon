@@ -3,7 +3,7 @@ import { code128Widths } from "@pp/shared";
 import { Printer, X } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 
-export interface Label { code: string; name: string; kind: "BOX" | "ITEM" | "MATERIAL"; qty: number; unit: string }
+export interface Label { code: string; name: string; kind: "BOX" | "ITEM"; qty: number; unit: string }
 
 /** A Code 128 barcode drawn as plain SVG bars. No library, no network. */
 export function Barcode({ text }: { text: string }) {
@@ -31,7 +31,7 @@ export function LabelSheet({ labels, title, onClose }: { labels: Label[]; title:
           {labels.map((l) => (
             <div key={l.code} className="label break-inside-avoid rounded-lg border border-black/30 bg-white p-3 text-black">
               <div className="truncate text-[13px] font-semibold">{l.name}</div>
-              <div className="text-[11px]">{l.kind === "BOX" ? `Box of ${l.qty} ${l.unit}` : l.kind === "MATERIAL" ? `Packing material · ${l.unit}` : `1 ${l.unit}`}</div>
+              <div className="text-[11px]">{l.kind === "BOX" ? `Box of ${l.qty} ${l.unit}` : `1 ${l.unit}`}</div>
               <Barcode text={l.code} />
               <div className="text-center font-mono text-[13px] tracking-widest">{l.code}</div>
             </div>

@@ -93,38 +93,21 @@ export default function PacksPage() {
 
 const Cell = ({ label, v }: { label: string; v: number }) => <div><div className="text-[13px] text-muted">{label}</div><div className="text-[20px] font-semibold">{v.toLocaleString("en-IN")}</div></div>;
 
-type Kind = "BOX" | "ITEM" | "MATERIAL";
-interface Tag { code: string; productName: string; unit: string }
-
 function Make({ rows, onClose, onMade }: { rows: Row[]; onClose: () => void; onMade: (l: Label[]) => void }) {
-  const { can } = useAuth();
-  const mats = useQuery({ queryKey: ["packaging"], queryFn: () => api.get<{ materials: Mat[] }>("/packaging"), enabled: can("packaging.view"), refetchInterval: 15_000 });
   const [used, setUsed] = useState<UsedMaterial[]>([]);
-  const [f, setF] = useState({ productId: "", materialId: "", kind: "BOX" as Kind, pieces: "100", count: "1" });
-  const isMat = f.kind === "MATERIAL";
-  const save = useAction(async () => {
-    if (isMat) return (await api.post<Tag[]>("/packs/materials", { materialId: f.materialId, count: Number(f.count) || 1 })).map((t): Label => ({ code: t.code, name: t.productName, kind: "MATERIAL", qty: 1, unit: t.unit }));
-    return (await api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1, materials: used })).map(toLabel);
-  }, { invalidate: ["packs", "packaging"], success: "Barcodes made", onSuccess: onMade });
+  const [f, setF] = useState({ productId: "", kind: "BOX" as "BOX" | "ITEM", pieces: "100", count: "1" });
+  const save = useAction(() => api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1, materials: used }), { invalidate: ["packs", "packaging"], success: "Barcodes made", onSuccess: (r) => onMade(r.map(toLabel)) });
   const row = rows.find((r) => r.productId === f.productId);
-  const mat = mats.data?.materials.find((m) => m.id === f.materialId);
   const need = (f.kind === "BOX" ? Number(f.pieces) || 1 : 1) * (Number(f.count) || 1);
   return (
-    <Drawer open onClose={onClose} title="Make barcodes" subtitle={isMat ? "A barcode for a packing material. Scan it later to see the stock or use some." : "Pieces you give a barcode must be in stock and not already coded."}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={isMat ? !f.materialId : !f.productId} onClick={() => save.mutate(undefined)}>Make and show labels</Button></>}>
+    <Drawer open onClose={onClose} title="Make barcodes" subtitle="Pieces you give a barcode must be in stock and not already coded."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={!f.productId} onClick={() => save.mutate(undefined)}>Make and show labels</Button></>}>
       <div className="grid gap-4">
-        <Field label="What is the barcode for"><Segmented value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={[{ value: "BOX", label: "Sealed box" }, { value: "ITEM", label: "Single item" }, { value: "MATERIAL", label: "Packing material" }]} /></Field>
-        {isMat ? (
-          <Field label="Packing material" hint={mats.data?.materials.length === 0 ? "Add packing materials on the Packing page first." : undefined}>
-            <Select value={f.materialId} onChange={(e) => setF({ ...f, materialId: e.target.value })}><option value="">Choose a packing material</option>{mats.data?.materials.map((m) => <option key={m.id} value={m.id}>{m.name} · {m.qty.toLocaleString("en-IN")} {m.unit} in stock</option>)}</Select>
-          </Field>
-        ) : (
-          <Field label="Item"><Select value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">Choose an item</option>{rows.map((r) => <option key={r.productId} value={r.productId}>{r.name} · {r.loose.toLocaleString("en-IN")} {r.unit} free</option>)}</Select></Field>
-        )}
+        <Field label="Item"><Select value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">Choose an item</option>{rows.map((r) => <option key={r.productId} value={r.productId}>{r.name} · {r.loose.toLocaleString("en-IN")} {r.unit} free</option>)}</Select></Field>
+        <Field label="What is it for"><Segmented value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={[{ value: "BOX", label: "Sealed box" }, { value: "ITEM", label: "Single item" }]} /></Field>
         {f.kind === "BOX" && <Field label="Pieces in each box"><Input inputMode="numeric" value={f.pieces} onChange={(e) => setF({ ...f, pieces: e.target.value })} /></Field>}
         <Field label={f.kind === "BOX" ? "How many boxes" : "How many barcodes"}><Input inputMode="numeric" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></Field>
-        {isMat && mat && <div className="rounded-2xl bg-bg p-4 text-[15px]"><b>{mat.name}</b>: {mat.qty.toLocaleString("en-IN")} {mat.unit} in stock now{mat.low ? ", running low" : ""}. Stock is counted on the Packing page; the barcode only identifies it.</div>}
-        {!isMat && row && (
+        {row && (
           <div className={`rounded-2xl p-4 ${need > row.loose ? "bg-peach-soft" : "bg-bg"}`}>
             <div className="text-[15px] font-semibold">{row.name} stock now</div>
             <div className="mt-2 grid grid-cols-3 gap-2 text-center">
@@ -133,7 +116,7 @@ function Make({ rows, onClose, onMade }: { rows: Row[]; onClose: () => void; onM
             <div className={`mt-2 text-[14px] ${need > row.loose ? "font-semibold text-peach" : "text-muted"}`}>{need > row.loose ? `This needs ${need.toLocaleString("en-IN")} ${row.unit} but only ${row.loose.toLocaleString("en-IN")} are free.` : `This uses ${need.toLocaleString("en-IN")} ${row.unit}, leaving ${(row.loose - need).toLocaleString("en-IN")} free.`}</div>
           </div>
         )}
-        {!isMat && f.kind === "BOX" && <MaterialsUsed value={used} onChange={setUsed} />}
+        <MaterialsUsed value={used} onChange={setUsed} />
       </div>
     </Drawer>
   );

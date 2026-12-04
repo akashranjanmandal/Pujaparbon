@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Executor } from "../db/client";
-import { materialTags, packs, products, trips } from "../db/schema";
+import { packs, products, trips } from "../db/schema";
 
 /** No 0/O/1/I so codes survive being read aloud or printed small. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -28,15 +28,6 @@ export async function newPackCode(ex: Executor, tenantId: string, kind: "BOX" | 
   for (;;) {
     const code = `${kind === "BOX" ? "B" : "I"}${random()}`;
     const [hit] = await ex.select({ id: packs.id }).from(packs).where(and(eq(packs.tenantId, tenantId), eq(packs.code, code)));
-    if (!hit) return code;
-  }
-}
-
-/** M… for a packing material tag. */
-export async function newMaterialCode(ex: Executor, tenantId: string) {
-  for (;;) {
-    const code = `M${random()}`;
-    const [hit] = await ex.select({ id: materialTags.id }).from(materialTags).where(and(eq(materialTags.tenantId, tenantId), eq(materialTags.code, code)));
     if (!hit) return code;
   }
 }

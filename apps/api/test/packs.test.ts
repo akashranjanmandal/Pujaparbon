@@ -76,16 +76,4 @@ describe("boxes and barcodes", () => {
     expect(await left()).toBe(5);
     void make;
   });
-
-  it("gives packing materials their own barcodes; scanning shows live stock and using some takes it off", async () => {
-    const { t, biz } = await stocked();
-    const wrap = (await t.asOwner.post("/api/v1/packaging/materials").send({ businessId: biz.id, name: "Bubble wrap", qty: 8, unit: "roll" })).body;
-    const tags = await t.asOwner.post("/api/v1/packs/materials").send({ businessId: biz.id, materialId: wrap.id, count: 2 });
-    expect(tags.status).toBe(201);
-    expect(tags.body[0].code).toMatch(/^M[A-Z0-9]{6}$/);
-    const hit = (await t.asOwner.get(`/api/v1/packs/code/${tags.body[0].code}`)).body;
-    expect(hit).toMatchObject({ kind: "MATERIAL", productName: "Bubble wrap", stock: 8, unit: "roll" });
-    expect((await t.asOwner.post(`/api/v1/packs/code/${tags.body[0].code}/use`).send({ qty: 3 })).body.left).toBe(5);
-    expect((await t.asOwner.post(`/api/v1/packs/code/${tags.body[1].code}/use`).send({ qty: 9 })).status).toBe(400);
-  });
 });

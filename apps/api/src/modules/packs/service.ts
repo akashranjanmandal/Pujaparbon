@@ -2,9 +2,9 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { packCreateSchema } from "@pp/shared";
 import { db, type Executor } from "../../db/client";
-import { materialTags, packagingMaterials, packs, products } from "../../db/schema";
+import { packagingMaterials, packs, products } from "../../db/schema";
 import { audit } from "../../lib/audit";
-import { newMaterialCode, newPackCode } from "../../lib/codes";
+import { newPackCode } from "../../lib/codes";
 import { badRequest, conflict, notFound } from "../../lib/errors";
 import type { AuthContext } from "../../lib/http";
 import { productsIn, requireBusiness } from "../../lib/isolation";
@@ -57,8 +57,6 @@ export async function create(c: Ctx, i: z.infer<typeof packCreateSchema>) {
 const view = (p: typeof packs.$inferSelect, name: string, unit: string, sellingPricePaise: number) => ({ ...p, productName: name, unit, sellingPricePaise });
 
 export async function byCode(tenantId: string, code: string) {
-  const [tag] = await db.select({ t: materialTags, m: packagingMaterials }).from(materialTags).innerJoin(packagingMaterials, eq(packagingMaterials.id, materialTags.materialId)).where(and(eq(materialTags.tenantId, tenantId), eq(materialTags.code, code.trim().toUpperCase())));
-  if (tag) return { kind: "MATERIAL" as const, id: tag.t.id, code: tag.t.code, materialId: tag.m.id, productName: tag.m.name, unit: tag.m.unit, stock: tag.m.qty, low: tag.m.qty <= tag.m.minQty, status: "IN_STOCK", qty: 1, sellingPricePaise: 0, productId: "" };
   const [r] = await db.select({ p: packs, name: products.name, unit: products.unit, price: products.sellingPricePaise }).from(packs).innerJoin(products, eq(products.id, packs.productId)).where(and(eq(packs.tenantId, tenantId), eq(packs.code, code.trim().toUpperCase())));
   if (!r) throw notFound("Barcode");
   return view(r.p, r.name, r.unit, r.price);
@@ -126,32 +124,4 @@ export async function sell(c: Ctx, id: string, unitPricePaise?: number) {
     await db.update(packs).set({ status: "IN_STOCK", closedAt: null }).where(eq(packs.id, id));
     throw e;
   }
-}
-
-/** Make barcodes for a packing material. They are labels only; the stock count lives on the material. */
-export async function tagMaterial(c: Ctx, i: { businessId: string; materialId: string; count: number }) {
-  await requireBusiness(db, c.tenantId, i.businessId);
-  const [m] = await db.select().from(packagingMaterials).where(and(eq(packagingMaterials.id, i.materialId), eq(packagingMaterials.tenantId, c.tenantId), eq(packagingMaterials.businessId, i.businessId)));
-  if (!m) throw notFound("Packing material");
-  return db.transaction(async (tx) => {
-    const out = [];
-    for (let n = 0; n < i.count; n++) {
-      const [t] = await tx.insert(materialTags).values({ tenantId: c.tenantId, businessId: i.businessId, materialId: m.id, code: await newMaterialCode(tx, c.tenantId) }).returning();
-      out.push({ kind: "MATERIAL" as const, id: t.id, code: t.code, materialId: m.id, productName: m.name, unit: m.unit, stock: m.qty });
-    }
-    await audit(tx, c, "pack.tag-material", "packaging", m.id, { count: i.count });
-    return out;
-  });
-}
-
-/** Scan a material's barcode and use some of it: the stock goes down, never below zero. */
-export async function useByCode(c: Ctx, code: string, qty: number) {
-  const hit = await byCode(c.tenantId, code);
-  if (hit.kind !== "MATERIAL") throw badRequest("This is not a packing material barcode");
-  return db.transaction(async (tx) => {
-    const [bid] = await tx.select({ b: materialTags.businessId }).from(materialTags).where(eq(materialTags.id, hit.id));
-    await useMaterials(tx, c.tenantId, bid.b, [{ id: hit.materialId, qty }]);
-    await audit(tx, c, "pack.use-material", "packaging", hit.materialId, { qty });
-    return { ok: true, left: hit.stock - qty };
-  });
 }
