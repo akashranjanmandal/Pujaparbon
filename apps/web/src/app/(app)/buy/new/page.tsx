@@ -130,7 +130,7 @@ export default function NewBuyPage() {
                   <Select value={shopId} onChange={(e) => setShopId(e.target.value)}><option value="">Not saved / paid in full</option>{suppliers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
                   <Button type="button" icon={<Plus className="h-4 w-4" />} onClick={() => setAddShop(true)}>Add shop</Button>
                 </div>
-              </Field>
+                        </Field>
             </div>
           </Card>
 
@@ -300,18 +300,20 @@ export default function NewBuyPage() {
           </Card>
         </aside>
       </div>
-      {addShop && <AddShop businessId={businessId} onClose={() => setAddShop(false)} onAdded={(id) => setShopId(id)} />}
     </div>
   );
 }
 
+/** Name (and an optional phone) typed right under the shop picker; saving selects the new shop. */
 function AddShop({ businessId, onClose, onAdded }: { businessId: string; onClose: () => void; onAdded: (id: string) => void }) {
   const [f, setF] = useState({ name: "", phone: "" });
-  const save = useAction(() => api.post<{ id: string }>("/dues", { businessId: businessId || undefined, name: f.name, kind: "SUPPLIER", phone: f.phone || undefined }), { success: "Shop added", invalidate: ["dues"], onSuccess: (r) => { onAdded(r.id); onClose(); } });
+  const save = useAction(() => api.post<{ id: string }>("/dues", { businessId: businessId || undefined, name: f.name, kind: "SUPPLIER", phone: f.phone || undefined }), { success: "Shop saved", invalidate: ["dues"], onSuccess: (r) => { onAdded(r.id); onClose(); } });
   return (
-    <Drawer open onClose={onClose} title="Add a shop" subtitle="The shop you buy from. Its bills and payments show on the Dues page." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={f.name.trim().length < 2} onClick={() => save.mutate(undefined)}>Add</Button></>}>
-      <div className="grid gap-4"><Field label="Shop name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Kumar Traders, Barabazar" /></Field><Field label="Phone (optional)"><Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field></div>
-    </Drawer>
+    <div className="mt-3 grid gap-3 rounded-2xl bg-bg p-4 sm:grid-cols-2">
+      <Input autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Shop name, e.g. Kumar Traders" aria-label="Shop name" />
+      <Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="Phone (optional)" aria-label="Phone (optional)" />
+      <div className="flex gap-2 sm:col-span-2"><Button type="button" variant="primary" loading={save.isPending} disabled={f.name.trim().length < 2} onClick={() => save.mutate(undefined)}>Save shop</Button><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button></div>
+    </div>
   );
 }
 

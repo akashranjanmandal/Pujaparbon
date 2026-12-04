@@ -58,7 +58,6 @@ export function ProductField({ value, onChange, catalog, categories }: { value: 
             <>
               <span className="rounded-full bg-peach-tint px-2.5 py-0.5 font-semibold text-peach">New item</span>
               <Input list="category-list" value={value.category} placeholder="Category (type any name)" onChange={(e) => onChange({ ...value, category: e.target.value })} className="h-9 max-w-[220px] text-[14px]" />
-              <Input value={value.unit} onChange={(e) => onChange({ ...value, unit: e.target.value })} className="h-9 w-20 text-[14px]" aria-label="Unit" />
               <datalist id="category-list">{categories.map((c) => <option key={c} value={c} />)}</datalist>
             </>
           ) : (
