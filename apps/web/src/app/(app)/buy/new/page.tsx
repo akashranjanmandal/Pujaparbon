@@ -215,8 +215,19 @@ export default function NewBuyPage() {
             </div>
           </Card>
 
+          {/* payment to the shop */}
+          {shopId && (
+            <Card title="2. How much will you pay the shop?" subtitle="Pay part now and the rest later. What is left stays as a due on this buy.">
+              <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-6">
+                <Field label="Bill (items with GST)"><div className="flex h-11 items-center text-[20px] font-semibold">{formatINR(calc.totals.itemsPaise, { decimals: false })}</div></Field>
+                <Field label="Pay now (₹)" hint="Leave empty to pay all of it."><Input inputMode="decimal" value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder={rupeeStr(calc.totals.itemsPaise)} /></Field>
+                <Field label="Still due"><div className={cn("flex h-11 items-center text-[20px] font-semibold", due > 0 ? "text-peach" : "text-leaf")}>{formatINR(due, { decimals: false })}</div></Field>
+              </div>
+            </Card>
+          )}
+
           {/* trip costs */}
-          <Card title="2. What did the trip cost?" subtitle="Travel, food for you and your helpers, toll, van, labour, anything else. These are added to the cost of the items.">
+          <Card title="3. What did the trip cost?" subtitle="Travel, food for you and your helpers, toll, van, labour, anything else. These are added to the cost of the items.">
             <div className="space-y-3 p-4 sm:p-6">
               <AnimatePresence initial={false}>
                 {costs.map((c) => (
@@ -238,17 +249,6 @@ export default function NewBuyPage() {
               <Field label="Notes (optional)"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember about this trip" /></Field>
             </div>
           </Card>
-
-          {/* payment to the shop */}
-          {shopId && (
-            <Card title="3. How much will you pay the shop?" subtitle="Pay part now and the rest later. What is left stays as a due on this buy.">
-              <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-6">
-                <Field label="Bill (items with GST)"><div className="flex h-11 items-center text-[20px] font-semibold">{formatINR(calc.totals.itemsPaise, { decimals: false })}</div></Field>
-                <Field label="Pay now (₹)" hint="Leave empty to pay all of it."><Input inputMode="decimal" value={paidNow} onChange={(e) => setPaidNow(e.target.value)} placeholder={rupeeStr(calc.totals.itemsPaise)} /></Field>
-                <Field label="Still due"><div className={cn("flex h-11 items-center text-[20px] font-semibold", due > 0 ? "text-peach" : "text-leaf")}>{formatINR(due, { decimals: false })}</div></Field>
-              </div>
-            </Card>
-          )}
         </div>
 
         {/* live summary */}
