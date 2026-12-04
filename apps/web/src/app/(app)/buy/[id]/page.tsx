@@ -39,6 +39,7 @@ export default function BuyDetail() {
         <div>
           <div className="eyebrow">{fmtDate(t.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div>
           <h1 className="display mt-1 text-[36px] leading-tight">{t.place || t.title || "Buying trip"}</h1>
+          {t.supplierId && <div className="mt-2">{t.duePaise > 0 ? <Badge tone="orange">{formatINR(t.duePaise, { decimals: false })} still due</Badge> : t.discountPaise > 0 ? <Badge tone="blue">Settled</Badge> : <Badge tone="green">Paid in full</Badge>}</div>}
           {t.notes && <p className="mt-2 max-w-xl text-[16px] text-muted">{t.notes}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => confirm("Delete this buy? Its stock will be taken back out.") && remove.mutate(undefined)}>Delete</Button>

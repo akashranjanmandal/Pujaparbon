@@ -156,7 +156,14 @@ export async function list(tenantId: string, q: { from?: string; to?: string; bu
     ? await db.select({ tripId: tripItems.tripId, items: sql<number>`count(*)`, units: sql<number>`sum(${tripItems.qty})` }).from(tripItems).where(inArray(tripItems.tripId, ids)).groupBy(tripItems.tripId)
     : [];
   const cm = new Map(counts.map((c) => [c.tripId, c]));
-  const items = rows.map((r) => ({ ...r, itemCount: Number(cm.get(r.id)?.items ?? 0), units: Number(cm.get(r.id)?.units ?? 0) }));
+  const ents = ids.length ? await db.select({ tripId: partyEntries.refId, kind: partyEntries.kind, v: sql<number>`sum(${partyEntries.amountPaise})` }).from(partyEntries).where(and(eq(partyEntries.refType, "trip"), inArray(partyEntries.refId, ids))).groupBy(partyEntries.refId, partyEntries.kind) : [];
+  const dueFor = (id: string) => {
+    const mine = ents.filter((e) => e.tripId === id);
+    if (!mine.length) return { duePaise: 0, settled: false };
+    const sum = (k: string) => Number(mine.find((e) => e.kind === k)?.v ?? 0);
+    return { duePaise: sum("BILL") - sum("PAYMENT") - sum("DISCOUNT"), settled: sum("DISCOUNT") > 0 };
+  };
+  const items = rows.map((r) => ({ ...r, itemCount: Number(cm.get(r.id)?.items ?? 0), units: Number(cm.get(r.id)?.units ?? 0), ...dueFor(r.id) }));
   return {
     items,
     totals: {
@@ -164,6 +171,7 @@ export async function list(tenantId: string, q: { from?: string; to?: string; bu
       itemsPaise: items.reduce((s, i) => s + i.itemsPaise, 0),
       costsPaise: items.reduce((s, i) => s + i.costsPaise, 0),
       totalPaise: items.reduce((s, i) => s + i.totalPaise, 0),
+      duePaise: items.reduce((s, i) => s + i.duePaise, 0),
     },
   };
 }
