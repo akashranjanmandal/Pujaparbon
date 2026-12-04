@@ -8,10 +8,11 @@ import { Badge, Button, Card, Field, Input, Segmented, Select } from "@/componen
 import { Drawer } from "@/components/ui/Drawer";
 import { LabelSheet, type Label } from "@/components/Labels";
 import { api } from "@/lib/api";
-import { useAction, useProducts } from "@/lib/hooks";
+import { useAction } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 
 interface Pack { id: string; code: string; kind: "BOX" | "ITEM"; qty: number; status: string; productName: string; unit: string }
+interface Mat { id: string; name: string; unit: string; qty: number; low: boolean }
 interface Row { productId: string; name: string; unit: string; onHand: number; boxes: number; inBoxes: number; taggedItems: number; loose: number }
 const toLabel = (p: Pack): Label => ({ code: p.code, name: p.productName, kind: p.kind, qty: p.qty, unit: p.unit });
 
@@ -56,7 +57,7 @@ export default function PacksPage() {
           ))}
         </div>
       </Card>
-      {adding && <Make onClose={() => setAdding(false)} onMade={(l) => { setAdding(false); setSheet(l); }} />}
+      {adding && <Make rows={sum.data ?? []} onClose={() => setAdding(false)} onMade={(l) => { setAdding(false); setSheet(l); }} />}
       {sheet && <LabelSheet labels={sheet} title="Barcode labels" onClose={() => setSheet(null)} />}
     </div>
   );
@@ -64,18 +65,40 @@ export default function PacksPage() {
 
 const Cell = ({ label, v }: { label: string; v: number }) => <div><div className="text-[13px] text-muted">{label}</div><div className="text-[20px] font-semibold">{v.toLocaleString("en-IN")}</div></div>;
 
-function Make({ onClose, onMade }: { onClose: () => void; onMade: (l: Label[]) => void }) {
-  const prods = useProducts();
+function Make({ rows, onClose, onMade }: { rows: Row[]; onClose: () => void; onMade: (l: Label[]) => void }) {
+  const { can } = useAuth();
+  const mats = useQuery({ queryKey: ["packaging"], queryFn: () => api.get<{ materials: Mat[] }>("/packaging"), enabled: can("packaging.view"), refetchInterval: 15_000 });
   const [f, setF] = useState({ productId: "", kind: "BOX" as "BOX" | "ITEM", pieces: "100", count: "1" });
   const save = useAction(() => api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1 }), { invalidate: ["packs"], success: "Barcodes made", onSuccess: (r) => onMade(r.map(toLabel)) });
+  const row = rows.find((r) => r.productId === f.productId);
+  const need = (f.kind === "BOX" ? Number(f.pieces) || 1 : 1) * (Number(f.count) || 1);
   return (
     <Drawer open onClose={onClose} title="Make barcodes" subtitle="Pieces you give a barcode must be in stock and not already coded."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={!f.productId} onClick={() => save.mutate(undefined)}>Make and show labels</Button></>}>
       <div className="grid gap-4">
-        <Field label="Item"><Select value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">Choose an item</option>{prods.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="Item"><Select value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">Choose an item</option>{rows.map((r) => <option key={r.productId} value={r.productId}>{r.name} · {r.loose.toLocaleString("en-IN")} {r.unit} free</option>)}</Select></Field>
         <Field label="What is it for"><Segmented value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={[{ value: "BOX", label: "Sealed box" }, { value: "ITEM", label: "Single item" }]} /></Field>
         {f.kind === "BOX" && <Field label="Pieces in each box"><Input inputMode="numeric" value={f.pieces} onChange={(e) => setF({ ...f, pieces: e.target.value })} /></Field>}
         <Field label={f.kind === "BOX" ? "How many boxes" : "How many barcodes"}><Input inputMode="numeric" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></Field>
+        {row && (
+          <div className={`rounded-2xl p-4 ${need > row.loose ? "bg-peach-soft" : "bg-bg"}`}>
+            <div className="text-[15px] font-semibold">{row.name} stock now</div>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+              <Cell label="In stock" v={row.onHand} /><Cell label="Already coded" v={row.inBoxes + row.taggedItems} /><Cell label="Free to code" v={row.loose} />
+            </div>
+            <div className={`mt-2 text-[14px] ${need > row.loose ? "font-semibold text-peach" : "text-muted"}`}>{need > row.loose ? `This needs ${need.toLocaleString("en-IN")} ${row.unit} but only ${row.loose.toLocaleString("en-IN")} are free.` : `This uses ${need.toLocaleString("en-IN")} ${row.unit}, leaving ${(row.loose - need).toLocaleString("en-IN")} free.`}</div>
+          </div>
+        )}
+        {mats.data && (
+          <div className="rounded-2xl bg-bg p-4">
+            <div className="text-[15px] font-semibold">Packing materials in stock</div>
+            {mats.data.materials.length === 0 ? <p className="mt-1 text-[14px] text-muted">None added yet.</p> : (
+              <div className="mt-2 divide-y divide-line/10">
+                {mats.data.materials.map((m) => <div key={m.id} className="flex items-center justify-between py-1.5 text-[15px]"><span>{m.name}</span><span className={m.low ? "font-semibold text-peach" : "font-semibold"}>{m.qty.toLocaleString("en-IN")} {m.unit}{m.low ? " · low" : ""}</span></div>)}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </Drawer>
   );
