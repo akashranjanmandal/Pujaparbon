@@ -1,5 +1,5 @@
 import type { BusinessKind, Permission } from "@pp/shared";
-import { Boxes, Cog, FileWarning, Paintbrush, Truck, HandCoins, MapPin, PackageX, Receipt, Scale, Fingerprint, Home, LineChart, Package, ShoppingBasket, Store, Users, type LucideIcon } from "lucide-react";
+import { Boxes, ScanLine, Cog, FileWarning, Paintbrush, Truck, HandCoins, MapPin, PackageX, Receipt, Scale, Fingerprint, Home, LineChart, Package, ShoppingBasket, Store, Users, type LucideIcon } from "lucide-react";
 
 export interface NavItem { href: string; label: string; hint: string; icon: LucideIcon; perm: Permission; key?: string; /** Only shown when one of these businesses is open (always shown when viewing all). */ kinds?: BusinessKind[] }
 export interface NavGroup { id: string; title: string; icon: LucideIcon; items: NavItem[] }
@@ -20,6 +20,8 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/stock", label: "Stock", hint: "What you have, and update counts", icon: Boxes, perm: "stock.view", key: "g s" },
       { href: "/batches", label: "Make & process", hint: "Painting, colouring and packing batches", icon: Paintbrush, perm: "stock.view", kinds: ["PAINT"] },
+      { href: "/scan", label: "Scan", hint: "Scan a barcode to sell or open a box", icon: ScanLine, perm: "stock.view", key: "g n" },
+      { href: "/packs", label: "Boxes & barcodes", hint: "Make and print barcodes for boxes and items", icon: Boxes, perm: "stock.view" },
       { href: "/places", label: "Stock by place", hint: "Shop, haats, warehouse, and moving goods", icon: MapPin, perm: "stock.view" },
     ],
   },

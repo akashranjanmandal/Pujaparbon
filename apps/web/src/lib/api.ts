@@ -18,7 +18,7 @@ export const setAccessToken = (t: string | null) => (accessToken = t);
  */
 let activeBusiness: string | null = null;
 export const setActiveBusiness = (id: string | null) => { activeBusiness = id; };
-const SCOPED = /^\/(products|trips|platforms|locations|dues|investments|packaging|insights|reports|batches|couriers|claims|place-stock|losses|sales|stock)(\/|\?|$)/;
+const SCOPED = /^\/(products|trips|platforms|locations|dues|investments|packaging|insights|reports|batches|couriers|claims|place-stock|losses|sales|stock|packs)(\/|\?|$)/;
 function scoped(path: string, o: Opts): [string, Opts] {
   if (!activeBusiness || !SCOPED.test(path) || o.form) return [path, o];
   const method = o.method ?? (o.body !== undefined ? "POST" : "GET");

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Executor } from "../db/client";
-import { products, trips } from "../db/schema";
+import { packs, products, trips } from "../db/schema";
 
 /** No 0/O/1/I so codes survive being read aloud or printed small. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -19,6 +19,15 @@ export async function newTripCode(ex: Executor, tenantId: string) {
   for (;;) {
     const code = `L${random()}`;
     const [hit] = await ex.select({ id: trips.id }).from(trips).where(and(eq(trips.tenantId, tenantId), eq(trips.code, code)));
+    if (!hit) return code;
+  }
+}
+
+/** B… for a sealed box, I… for a single item. Printable as a Code 128 barcode. */
+export async function newPackCode(ex: Executor, tenantId: string, kind: "BOX" | "ITEM") {
+  for (;;) {
+    const code = `${kind === "BOX" ? "B" : "I"}${random()}`;
+    const [hit] = await ex.select({ id: packs.id }).from(packs).where(and(eq(packs.tenantId, tenantId), eq(packs.code, code)));
     if (!hit) return code;
   }
 }

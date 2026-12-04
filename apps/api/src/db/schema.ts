@@ -564,3 +564,28 @@ export const fundTransfers = sqliteTable(
   },
   (t) => [index("funds_date_idx").on(t.tenantId, t.date)],
 );
+
+/**
+ * A barcoded sealed box (BOX, holds `qty` pieces) or a single barcoded piece (ITEM, qty 1). Stock totals still live in
+ * stock_movements; packs only record how some of that stock is packaged and tracked.
+ */
+export const packs = sqliteTable(
+  "packs",
+  {
+    id: pk(),
+    tenantId: tenant(),
+    businessId: text("business_id").notNull().references(() => businesses.id),
+    code: text("code").notNull(),
+    kind: text("kind", { enum: ["BOX", "ITEM"] }).notNull(),
+    productId: text("product_id").notNull().references(() => products.id),
+    qty: integer("qty").notNull(),
+    /** IN_STOCK: sealed and on the shelf. OPENED: a box that was opened (its pieces moved on). SOLD: sold by scan. */
+    status: text("status", { enum: ["IN_STOCK", "OPENED", "SOLD"] }).notNull().default("IN_STOCK"),
+    /** The box this one came from when a box was opened and resealed, or the box an item was taken out of. */
+    parentId: text("parent_id"),
+    saleId: text("sale_id"),
+    createdAt: createdAt(),
+    closedAt: integer("closed_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [uniqueIndex("packs_code_uq").on(t.tenantId, t.code), index("packs_product_idx").on(t.tenantId, t.productId, t.status)],
+);

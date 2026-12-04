@@ -1,0 +1,82 @@
+"use client";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import Link from "next/link";
+import { Plus, Printer, ScanLine } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Badge, Button, Card, Field, Input, Segmented, Select } from "@/components/ui/primitives";
+import { Drawer } from "@/components/ui/Drawer";
+import { LabelSheet, type Label } from "@/components/Labels";
+import { api } from "@/lib/api";
+import { useAction, useProducts } from "@/lib/hooks";
+import { useAuth } from "@/lib/auth";
+
+interface Pack { id: string; code: string; kind: "BOX" | "ITEM"; qty: number; status: string; productName: string; unit: string }
+interface Row { productId: string; name: string; unit: string; onHand: number; boxes: number; inBoxes: number; taggedItems: number; loose: number }
+const toLabel = (p: Pack): Label => ({ code: p.code, name: p.productName, kind: p.kind, qty: p.qty, unit: p.unit });
+
+/** Boxes and item barcodes: make them, see what is sealed, print the labels. */
+export default function PacksPage() {
+  const { can } = useAuth();
+  const [status, setStatus] = useState<"IN_STOCK" | "OPENED" | "SOLD">("IN_STOCK");
+  const [adding, setAdding] = useState(false);
+  const [sheet, setSheet] = useState<Label[] | null>(null);
+  const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<Row[]>("/packs/summary") });
+  const list = useQuery({ queryKey: ["packs", "list", status], queryFn: () => api.get<Pack[]>(`/packs?status=${status}`) });
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Boxes & barcodes" subtitle="Give sealed boxes and single items a barcode, then sell or open them by scanning."
+        actions={<><Link href="/scan"><Button icon={<ScanLine className="h-4 w-4" />}>Scan</Button></Link>{can("stock.count") && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>Make barcodes</Button>}</>} />
+
+      <Card title="By item" subtitle="Pieces in sealed boxes, pieces with their own barcode, and loose pieces.">
+        <div className="divide-y divide-line/10">
+          {sum.data?.length === 0 && <p className="p-6 text-muted">No items yet.</p>}
+          {sum.data?.map((r) => (
+            <div key={r.productId} className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-5 sm:px-6">
+              <div className="col-span-2 sm:col-span-1"><div className="text-[17px] font-semibold">{r.name}</div><div className="text-[14px] text-muted">{r.onHand.toLocaleString("en-IN")} {r.unit} in stock</div></div>
+              <Cell label="Sealed boxes" v={r.boxes} /><Cell label="Pieces in boxes" v={r.inBoxes} /><Cell label="Single barcodes" v={r.taggedItems} /><Cell label="Loose" v={r.loose} />
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card title="Barcodes" action={<Segmented value={status} onChange={setStatus} options={[{ value: "IN_STOCK", label: "On shelf" }, { value: "OPENED", label: "Opened" }, { value: "SOLD", label: "Sold" }]} />}>
+        <div className="flex justify-end px-4 pt-2 sm:px-6">
+          {status === "IN_STOCK" && !!list.data?.length && <Button size="sm" icon={<Printer className="h-4 w-4" />} onClick={() => setSheet(list.data!.map(toLabel))}>Print all {list.data.length}</Button>}
+        </div>
+        <div className="divide-y divide-line/10">
+          {list.data?.length === 0 && <p className="p-6 text-muted">Nothing here.</p>}
+          {list.data?.map((p) => (
+            <div key={p.id} className="flex items-center gap-3 p-4 sm:px-6">
+              <div className="min-w-0 flex-1"><div className="text-[16px] font-semibold">{p.productName}</div><div className="text-[14px] text-muted">{p.kind === "BOX" ? `Box of ${p.qty} ${p.unit}` : `1 ${p.unit}`}</div></div>
+              <span className="font-mono text-[15px] tracking-wider">{p.code}</span>
+              <Badge tone={p.status === "IN_STOCK" ? "green" : "muted"}>{p.kind === "BOX" ? "Box" : "Item"}</Badge>
+              <button onClick={() => setSheet([toLabel(p)])} className="grid h-10 w-10 place-items-center rounded-xl border border-line/15 bg-panel" aria-label="Print label"><Printer className="h-4 w-4" /></button>
+            </div>
+          ))}
+        </div>
+      </Card>
+      {adding && <Make onClose={() => setAdding(false)} onMade={(l) => { setAdding(false); setSheet(l); }} />}
+      {sheet && <LabelSheet labels={sheet} title="Barcode labels" onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+const Cell = ({ label, v }: { label: string; v: number }) => <div><div className="text-[13px] text-muted">{label}</div><div className="text-[20px] font-semibold">{v.toLocaleString("en-IN")}</div></div>;
+
+function Make({ onClose, onMade }: { onClose: () => void; onMade: (l: Label[]) => void }) {
+  const prods = useProducts();
+  const [f, setF] = useState({ productId: "", kind: "BOX" as "BOX" | "ITEM", pieces: "100", count: "1" });
+  const save = useAction(() => api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1 }), { invalidate: ["packs"], success: "Barcodes made", onSuccess: (r) => onMade(r.map(toLabel)) });
+  return (
+    <Drawer open onClose={onClose} title="Make barcodes" subtitle="Pieces you give a barcode must be in stock and not already coded."
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={!f.productId} onClick={() => save.mutate(undefined)}>Make and show labels</Button></>}>
+      <div className="grid gap-4">
+        <Field label="Item"><Select value={f.productId} onChange={(e) => setF({ ...f, productId: e.target.value })}><option value="">Choose an item</option>{prods.data?.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+        <Field label="What is it for"><Segmented value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={[{ value: "BOX", label: "Sealed box" }, { value: "ITEM", label: "Single item" }]} /></Field>
+        {f.kind === "BOX" && <Field label="Pieces in each box"><Input inputMode="numeric" value={f.pieces} onChange={(e) => setF({ ...f, pieces: e.target.value })} /></Field>}
+        <Field label={f.kind === "BOX" ? "How many boxes" : "How many barcodes"}><Input inputMode="numeric" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></Field>
+      </div>
+    </Drawer>
+  );
+}

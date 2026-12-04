@@ -1,6 +1,7 @@
 export * from "./money";
 export * from "./geo";
 export * from "./hr";
+export * from "./code128";
 export * from "./costing";
 export * from "./range";
 export * from "./permissions";
