@@ -1,15 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Camera, Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge, Button, Card, Field, Input } from "@/components/ui/primitives";
+import { MaterialsUsed, type UsedMaterial } from "@/components/MaterialsUsed";
 import { LabelSheet, type Label } from "@/components/Labels";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { useAuth } from "@/lib/auth";
 import { formatINR as inr } from "@/lib/format";
 
-interface Pack { id: string; code: string; kind: "BOX" | "ITEM"; qty: number; status: string; productName: string; unit: string; sellingPricePaise: number }
+interface Pack { id: string; productId: string; code: string; kind: "BOX" | "ITEM"; qty: number; status: string; productName: string; unit: string; sellingPricePaise: number }
 const lab = (p: Pack): Label => ({ code: p.code, name: p.productName, kind: p.kind, qty: p.qty, unit: p.unit });
 
 interface Detector { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> }
@@ -24,6 +26,8 @@ export default function ScanPage() {
   const [cam, setCam] = useState(false);
   const [take, setTake] = useState("");
   const [price, setPrice] = useState("");
+  const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<{ productId: string; unit: string; onHand: number; boxes: number; inBoxes: number; taggedItems: number; loose: number }[]>("/packs/summary"), refetchInterval: 15_000, enabled: !!pack });
+  const [used, setUsed] = useState<UsedMaterial[]>([]);
   const [sheet, setSheet] = useState<Label[] | null>(null);
   const video = useRef<HTMLVideoElement>(null);
 
@@ -55,7 +59,7 @@ export default function ScanPage() {
   }, [cam]);
 
   const sell = useAction(() => api.post<{ totalPaise: number }>(`/packs/${pack!.id}/sell`, price ? { unitPricePaise: Math.round(Number(price) * 100) } : {}), { invalidate: ["packs", "stock", "summary"], success: (r) => `Sold for ${inr(r.totalPaise)}`, onSuccess: () => setPack(null) });
-  const open = useAction(() => api.post<{ items: Pack[]; resealed: Pack | null }>(`/packs/${pack!.id}/open`, { take: Number(take) }), { invalidate: ["packs"], success: "Box opened", onSuccess: (r) => { setPack(null); setSheet([...r.items, ...(r.resealed ? [r.resealed] : [])].map(lab)); } });
+  const open = useAction(() => api.post<{ items: Pack[]; resealed: Pack | null }>(`/packs/${pack!.id}/open`, { take: Number(take), materials: used }), { invalidate: ["packs", "packaging"], success: "Box opened", onSuccess: (r) => { setPack(null); setUsed([]); setSheet([...r.items, ...(r.resealed ? [r.resealed] : [])].map(lab)); } });
   const n = Number(take);
   const inStock = pack?.status === "IN_STOCK";
 
@@ -82,6 +86,7 @@ export default function ScanPage() {
               <div><div className="display text-[26px]">{pack.productName}</div><div className="text-[15px] text-muted">{pack.kind === "BOX" ? `Sealed box of ${pack.qty} ${pack.unit}` : `1 ${pack.unit}`} · <span className="font-mono">{pack.code}</span></div></div>
               <Badge tone={inStock ? "green" : "muted"}>{pack.status === "IN_STOCK" ? "On shelf" : pack.status === "SOLD" ? "Already sold" : "Opened"}</Badge>
             </div>
+            {sum.data?.find((r) => r.productId === pack.productId) && (() => { const r = sum.data!.find((x) => x.productId === pack.productId)!; return <div className="rounded-xl bg-bg px-4 py-3 text-[14.5px]"><b>{r.onHand.toLocaleString("en-IN")} {r.unit}</b> in stock now: {r.boxes} sealed boxes ({r.inBoxes.toLocaleString("en-IN")} inside), {r.taggedItems.toLocaleString("en-IN")} with own barcode, {r.loose.toLocaleString("en-IN")} loose.</div>; })()}
             {inStock && pack.kind === "ITEM" && can("sales.manage") && (
               <div className="space-y-3">
                 <Field label="Selling price" hint={`Usual price ${inr(pack.sellingPricePaise)}. Leave empty to use it.`}><Input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={String(pack.sellingPricePaise / 100)} /></Field>
@@ -93,6 +98,7 @@ export default function ScanPage() {
                 <Field label="How many pieces are you taking out?" hint={`Take all ${pack.qty} to print every item barcode. Take fewer and the rest is sealed again under a new box barcode.`}>
                   <Input inputMode="numeric" value={take} onChange={(e) => setTake(e.target.value)} placeholder={String(pack.qty)} />
                 </Field>
+                <MaterialsUsed value={used} onChange={setUsed} />
                 <Button variant="primary" size="lg" className="w-full" loading={open.isPending} disabled={!(n >= 1 && n <= pack.qty)} onClick={() => open.mutate(undefined)}>Open box</Button>
               </div>
             )}

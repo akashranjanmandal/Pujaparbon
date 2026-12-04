@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { packCreateSchema } from "@pp/shared";
 import { db, type Executor } from "../../db/client";
-import { packs, products } from "../../db/schema";
+import { packagingMaterials, packs, products } from "../../db/schema";
 import { audit } from "../../lib/audit";
 import { newPackCode } from "../../lib/codes";
 import { badRequest, conflict, notFound } from "../../lib/errors";
@@ -28,6 +28,16 @@ async function make(ex: Executor, c: Ctx, o: { businessId: string; productId: st
   return out;
 }
 
+/** Take packing materials (tape, wrap, covers...) out of stock for this job. Never goes below zero. */
+async function useMaterials(ex: Executor, tenantId: string, businessId: string, used: { id: string; qty: number }[]) {
+  for (const u of used) {
+    const [m] = await ex.select().from(packagingMaterials).where(and(eq(packagingMaterials.id, u.id), eq(packagingMaterials.tenantId, tenantId), eq(packagingMaterials.businessId, businessId)));
+    if (!m) throw notFound("Packing material");
+    if (u.qty > m.qty) throw badRequest(`Only ${m.qty} ${m.unit} of ${m.name} left. You used ${u.qty}.`);
+    await ex.update(packagingMaterials).set({ qty: m.qty - u.qty, updatedAt: new Date() }).where(eq(packagingMaterials.id, m.id));
+  }
+}
+
 /** Make boxes or single-item barcodes. The pieces must really be in stock and not already coded. */
 export async function create(c: Ctx, i: z.infer<typeof packCreateSchema>) {
   await requireBusiness(db, c.tenantId, i.businessId);
@@ -37,6 +47,7 @@ export async function create(c: Ctx, i: z.infer<typeof packCreateSchema>) {
     const onHand = (await levels(tx, c.tenantId, [i.productId])).get(i.productId)?.qty ?? 0;
     const free = onHand - (await coded(tx, c.tenantId, i.productId));
     if (each * i.count > free) throw badRequest(`Only ${Math.max(0, free)} pieces are not yet in a box or tagged. You asked for ${each * i.count}.`);
+    await useMaterials(tx, c.tenantId, i.businessId, i.materials);
     const made = await make(tx, c, { businessId: i.businessId, productId: i.productId, kind: i.kind, qty: each, count: i.count });
     await audit(tx, c, "pack.create", "product", i.productId, { kind: i.kind, count: i.count, each });
     return made;
@@ -78,13 +89,14 @@ export async function summary(tenantId: string, businessId: string) {
  * Open a sealed box and take `take` pieces out. Each piece gets its own barcode. If pieces are left, the box is sealed
  * again under a NEW barcode; if the box is empty it is simply retired.
  */
-export async function open(c: Ctx, id: string, take: number) {
+export async function open(c: Ctx, id: string, take: number, materials: { id: string; qty: number }[] = []) {
   return db.transaction(async (tx) => {
     const [box] = await tx.select().from(packs).where(and(eq(packs.id, id), eq(packs.tenantId, c.tenantId)));
     if (!box) throw notFound("Box");
     if (box.kind !== "BOX") throw badRequest("Only a sealed box can be opened");
     if (box.status !== "IN_STOCK") throw conflict("This box was already opened or sold");
     if (take > box.qty) throw badRequest(`This box only holds ${box.qty}`);
+    await useMaterials(tx, c.tenantId, box.businessId, materials);
     await tx.update(packs).set({ status: "OPENED", closedAt: new Date() }).where(eq(packs.id, id));
     const items = await make(tx, c, { businessId: box.businessId, productId: box.productId, kind: "ITEM", qty: 1, count: take, parentId: box.id });
     const resealed = take < box.qty ? (await make(tx, c, { businessId: box.businessId, productId: box.productId, kind: "BOX", qty: box.qty - take, count: 1, parentId: box.id }))[0] : null;

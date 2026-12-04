@@ -61,4 +61,19 @@ describe("boxes and barcodes", () => {
     const { t } = await stocked();
     expect((await t.asStaff.get("/api/v1/packs/code/BXXXXXX")).status).toBe(403);
   });
+
+  it("takes packing materials out of stock when boxes are made or opened, never below zero", async () => {
+    const { t, biz, productId, make } = await stocked();
+    const tape = (await t.asOwner.post("/api/v1/packaging/materials").send({ businessId: biz.id, name: "Tape", qty: 10, unit: "roll" })).body;
+    const left = async () => (await t.asOwner.get(`/api/v1/packaging?businessId=${biz.id}`)).body.materials.find((m: { name: string }) => m.name === "Tape").qty;
+    const made = await t.asOwner.post("/api/v1/packs").send({ businessId: biz.id, productId, kind: "BOX", pieces: 10, count: 2, materials: [{ id: tape.id, qty: 4 }] });
+    expect(made.status).toBe(201);
+    expect(await left()).toBe(6);
+    const over = await t.asOwner.post("/api/v1/packs").send({ businessId: biz.id, productId, kind: "BOX", pieces: 10, count: 1, materials: [{ id: tape.id, qty: 7 }] });
+    expect(over.status).toBe(400);
+    expect(await left()).toBe(6);
+    await t.asOwner.post(`/api/v1/packs/${made.body[0].id}/open`).send({ take: 4, materials: [{ id: tape.id, qty: 1 }] });
+    expect(await left()).toBe(5);
+    void make;
+  });
 });

@@ -83,6 +83,8 @@ export const tripSchema = z.object({
 });
 
 /* ── Boxes and barcodes ── */
+/** Packing materials used up while packing: which one and how much. */
+export const usedMaterialsSchema = z.array(z.object({ id, qty: z.number().int().min(1).max(1000000) })).max(30).default([]);
 export const packCreateSchema = z.object({
   businessId: id,
   productId: id,
@@ -91,8 +93,9 @@ export const packCreateSchema = z.object({
   pieces: z.number().int().min(1).max(100000).default(1),
   /** How many boxes (or single items) to make. */
   count: z.number().int().min(1).max(500),
+  materials: usedMaterialsSchema,
 });
-export const packOpenSchema = z.object({ take: z.number().int().min(1) });
+export const packOpenSchema = z.object({ take: z.number().int().min(1), materials: usedMaterialsSchema });
 export const packSellSchema = z.object({ unitPricePaise: paise.optional() });
 
 export const tripPaymentSchema = z.object({ amountPaise: paise.refine((n) => n > 0, "Enter an amount"), date: dateKey });

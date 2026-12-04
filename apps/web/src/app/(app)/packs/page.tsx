@@ -6,6 +6,7 @@ import { Plus, Printer, ScanLine } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge, Button, Card, Field, Input, Segmented, Select } from "@/components/ui/primitives";
 import { Drawer } from "@/components/ui/Drawer";
+import { MaterialsUsed, type UsedMaterial } from "@/components/MaterialsUsed";
 import { LabelSheet, type Label } from "@/components/Labels";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
@@ -24,21 +25,26 @@ export default function PacksPage() {
   const [sheet, setSheet] = useState<Label[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const flip = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<Row[]>("/packs/summary") });
+  const sum = useQuery({ queryKey: ["packs", "summary"], queryFn: () => api.get<Row[]>("/packs/summary"), refetchInterval: 15_000 });
   const mats = useQuery({ queryKey: ["packaging"], queryFn: () => api.get<{ materials: Mat[] }>("/packaging"), enabled: can("packaging.view"), refetchInterval: 15_000 });
-  const list = useQuery({ queryKey: ["packs", "list", status], queryFn: () => api.get<Pack[]>(`/packs?status=${status}`) });
+  const list = useQuery({ queryKey: ["packs", "list", status], queryFn: () => api.get<Pack[]>(`/packs?status=${status}`), refetchInterval: 15_000 });
   return (
     <div className="space-y-6">
       <PageHeader title="Boxes & barcodes" subtitle="Give sealed boxes and single items a barcode, then sell or open them by scanning."
         actions={<><Link href="/scan"><Button icon={<ScanLine className="h-4 w-4" />}>Scan</Button></Link>{can("stock.count") && <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={() => setAdding(true)}>Make barcodes</Button>}</>} />
 
-      <Card title="By item" subtitle="Pieces in sealed boxes, pieces with their own barcode, and loose pieces.">
+      <Card title="By item" subtitle="Live stock, split into sealed boxes, single barcodes and loose pieces. Updates by itself.">
         <div className="divide-y divide-line/10">
           {sum.data?.length === 0 && <p className="p-6 text-muted">No items yet.</p>}
           {sum.data?.map((r) => (
-            <div key={r.productId} className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-5 sm:px-6">
-              <div className="col-span-2 sm:col-span-1"><div className="text-[17px] font-semibold">{r.name}</div><div className="text-[14px] text-muted">{r.onHand.toLocaleString("en-IN")} {r.unit} in stock</div></div>
-              <Cell label="Sealed boxes" v={r.boxes} /><Cell label="Pieces in boxes" v={r.inBoxes} /><Cell label="Single barcodes" v={r.taggedItems} /><Cell label="Loose" v={r.loose} />
+            <div key={r.productId} className="space-y-3 p-4 sm:px-6">
+              <div className="flex flex-wrap items-baseline justify-between gap-2"><div className="text-[17px] font-semibold">{r.name}</div><div className="text-[22px] font-semibold">{r.onHand.toLocaleString("en-IN")} <span className="text-[14px] font-normal text-muted">{r.unit} in stock</span></div></div>
+              <div className="flex h-2.5 overflow-hidden rounded-full bg-line/10" aria-hidden>
+                {[[r.inBoxes, "bg-primary"], [r.taggedItems, "bg-lav"], [r.loose, "bg-peach"]].map(([n, c], i) => r.onHand > 0 && <div key={i} className={String(c)} style={{ width: `${(Number(n) / r.onHand) * 100}%` }} />)}
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Cell label="Sealed boxes" v={r.boxes} /><Cell label="Pieces inside boxes" v={r.inBoxes} /><Cell label="Pieces with own barcode" v={r.taggedItems} /><Cell label="Loose, no barcode" v={r.loose} />
+              </div>
             </div>
           ))}
         </div>
@@ -88,10 +94,9 @@ export default function PacksPage() {
 const Cell = ({ label, v }: { label: string; v: number }) => <div><div className="text-[13px] text-muted">{label}</div><div className="text-[20px] font-semibold">{v.toLocaleString("en-IN")}</div></div>;
 
 function Make({ rows, onClose, onMade }: { rows: Row[]; onClose: () => void; onMade: (l: Label[]) => void }) {
-  const { can } = useAuth();
-  const mats = useQuery({ queryKey: ["packaging"], queryFn: () => api.get<{ materials: Mat[] }>("/packaging"), enabled: can("packaging.view"), refetchInterval: 15_000 });
+  const [used, setUsed] = useState<UsedMaterial[]>([]);
   const [f, setF] = useState({ productId: "", kind: "BOX" as "BOX" | "ITEM", pieces: "100", count: "1" });
-  const save = useAction(() => api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1 }), { invalidate: ["packs"], success: "Barcodes made", onSuccess: (r) => onMade(r.map(toLabel)) });
+  const save = useAction(() => api.post<Pack[]>("/packs", { productId: f.productId, kind: f.kind, pieces: f.kind === "BOX" ? Number(f.pieces) || 1 : 1, count: Number(f.count) || 1, materials: used }), { invalidate: ["packs", "packaging"], success: "Barcodes made", onSuccess: (r) => onMade(r.map(toLabel)) });
   const row = rows.find((r) => r.productId === f.productId);
   const need = (f.kind === "BOX" ? Number(f.pieces) || 1 : 1) * (Number(f.count) || 1);
   return (
@@ -111,16 +116,7 @@ function Make({ rows, onClose, onMade }: { rows: Row[]; onClose: () => void; onM
             <div className={`mt-2 text-[14px] ${need > row.loose ? "font-semibold text-peach" : "text-muted"}`}>{need > row.loose ? `This needs ${need.toLocaleString("en-IN")} ${row.unit} but only ${row.loose.toLocaleString("en-IN")} are free.` : `This uses ${need.toLocaleString("en-IN")} ${row.unit}, leaving ${(row.loose - need).toLocaleString("en-IN")} free.`}</div>
           </div>
         )}
-        {mats.data && (
-          <div className="rounded-2xl bg-bg p-4">
-            <div className="text-[15px] font-semibold">Packing materials in stock</div>
-            {mats.data.materials.length === 0 ? <p className="mt-1 text-[14px] text-muted">None added yet.</p> : (
-              <div className="mt-2 divide-y divide-line/10">
-                {mats.data.materials.map((m) => <div key={m.id} className="flex items-center justify-between py-1.5 text-[15px]"><span>{m.name}</span><span className={m.low ? "font-semibold text-peach" : "font-semibold"}>{m.qty.toLocaleString("en-IN")} {m.unit}{m.low ? " · low" : ""}</span></div>)}
-              </div>
-            )}
-          </div>
-        )}
+        <MaterialsUsed value={used} onChange={setUsed} />
       </div>
     </Drawer>
   );
