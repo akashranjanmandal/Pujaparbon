@@ -1,6 +1,7 @@
 "use client";
 import { useActiveBusiness } from "@/lib/business";
 import { useQuery } from "@tanstack/react-query";
+import { InvoiceButton } from "@/components/InvoiceButton";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight, Plus, ShoppingBasket } from "lucide-react";
@@ -34,7 +35,8 @@ export default function BuyHistory() {
       <div className="space-y-3">
         {isLoading && <div className="paar-card h-28 animate-pulse" />}
         {data?.items.map((r) => (
-          <Link key={r.id} href={`/buy/${r.id}`} className="paar-card block p-5 transition hover:-translate-y-0.5 hover:shadow-lift">
+          <div key={r.id} className="paar-card p-5 transition hover:shadow-lift">
+            <Link href={`/buy/${r.id}`} className="block">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="truncate text-[19px] font-semibold">{r.place || r.title || "Buying trip"}</div>
@@ -46,9 +48,13 @@ export default function BuyHistory() {
               <div><div className="text-[13.5px] text-muted">Total put in</div><div className="display text-[28px] leading-none">{formatINR(r.totalPaise, { decimals: false })}</div></div>
               <div><div className="text-[13.5px] text-muted">On items</div><div className="text-[17px] font-semibold">{formatINR(r.itemsPaise, { decimals: false })}</div></div>
               <div><div className="text-[13.5px] text-muted">Trip costs</div><div className="text-[17px] font-semibold">{formatINR(r.costsPaise, { decimals: false })}</div></div>
-              <span className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-[15px] font-semibold text-white">Open <ArrowRight className="h-4 w-4" /></span>
             </div>
-          </Link>
+            </Link>
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              <InvoiceButton path={`/trips/${r.id}/invoice`} filename={`buy-${r.code}.pdf`} label="Invoice (PDF)" />
+              <Link href={`/buy/${r.id}`} className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-[15px] font-semibold text-white">Open <ArrowRight className="h-4 w-4" /></Link>
+            </div>
+          </div>
         ))}
       </div>
     </div>
