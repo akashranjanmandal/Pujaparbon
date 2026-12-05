@@ -2,14 +2,16 @@
 import { useActiveBusiness } from "@/lib/business";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { FileDown, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { InvoiceButton } from "@/components/InvoiceButton";
 import { SALE_CHANNELS, formatINR } from "@pp/shared";
 import { BusinessSelect } from "@/components/BusinessSelect";
 import { Drawer } from "@/components/ui/Drawer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Table } from "@/components/ui/Table";
 import { Badge, Button, Card, Field, Input, Segmented, Select } from "@/components/ui/primitives";
-import { api } from "@/lib/api";
+import { api, download } from "@/lib/api";
 import { fmtDate, todayKey } from "@/lib/format";
 import { useAction, useBusinesses, usePlaces, useProducts } from "@/lib/hooks";
 import { paise } from "@/lib/money";
@@ -39,7 +41,7 @@ export default function SellPage() {
             { key: "c", header: "Where", cell: (r) => <span>{CHANNEL[r.channel]}{r.place ? ` · ${r.place}` : ""}</span> },
             { key: "p", header: "Customer", cell: (r) => r.customer ?? <span className="text-muted">Walk-in</span> },
             { key: "t", header: "Total", align: "right", cell: (r) => <span><b>{formatINR(r.totalPaise, { decimals: false })}</b>{r.paidPaise < r.totalPaise && <Badge tone="orange" className="ml-2">Due {formatINR(r.totalPaise - r.paidPaise, { decimals: false })}</Badge>}</span> },
-            { key: "x", header: "", align: "right", cell: (r) => <button className="rounded-lg p-2 text-muted hover:bg-bg2 hover:text-sindoor" aria-label="Remove" onClick={() => confirm("Remove this sale? The stock goes back and any due is cancelled.") && del.mutate(r.id)}><Trash2 className="h-4 w-4" /></button> },
+            { key: "x", header: "", align: "right", cell: (r) => <span className="inline-flex items-center"><button className="rounded-lg p-2 text-muted hover:bg-bg2 hover:text-primary" aria-label="Download invoice" title="Download invoice (PDF)" onClick={() => download(`/sales/${r.id}/invoice`, `sale-${r.id.slice(0, 8)}.pdf`).catch((e) => toast.error(e.message))}><FileDown className="h-4 w-4" /></button><button className="rounded-lg p-2 text-muted hover:bg-bg2 hover:text-sindoor" aria-label="Remove" onClick={() => confirm("Remove this sale? The stock goes back and any due is cancelled.") && del.mutate(r.id)}><Trash2 className="h-4 w-4" /></button></span> },
           ]} />
       </Card>
       {open && <SaleDrawer onClose={() => setOpen(false)} />}
@@ -65,12 +67,22 @@ function SaleDrawer({ onClose }: { onClose: () => void }) {
   const paidPaise = f.paid.trim() === "" ? total : paise(f.paid);
   const due = Math.max(0, total - paidPaise);
   const places2 = (places ?? []).filter((p) => p.active && (!f.businessId || !p.businessId || p.businessId === f.businessId));
-  const save = useAction(() => api.post("/sales", {
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const save = useAction(() => api.post<{ id: string }>("/sales", {
     businessId: f.businessId, channel: f.channel, locationId: f.locationId || undefined, date: f.date, customerId: f.customerId || undefined, note: f.note || undefined,
     ...(f.mode === "BILL" ? { items: used.map((l) => ({ productId: l.productId, qty: Number(l.qty), unitPricePaise: paise(l.price) })) } : { items: [], totalPaise: total }),
     paidPaise,
-  }), { success: "Sale saved", invalidate: ["sales", "products", "dues", "accounts", "place-stock", "home"], onSuccess: onClose });
+  }), { success: "Sale saved", invalidate: ["sales", "products", "dues", "accounts", "place-stock", "home"], onSuccess: (r) => setSavedId(r.id) });
   const ok = f.businessId && total > 0 && (due === 0 || f.customerId);
+  if (savedId) return (
+    <Drawer open onClose={onClose} title="Sale saved" subtitle="Stock, dues and accounts are updated."
+      footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <div className="space-y-3">
+        <p className="text-[16px]">Print or download the invoice for this sale as a PDF.</p>
+        <InvoiceButton variant="primary" path={`/sales/${savedId}/invoice`} filename={`sale-${savedId.slice(0, 8)}.pdf`} />
+      </div>
+    </Drawer>
+  );
   return (
     <Drawer open onClose={onClose} wide title="New sale" subtitle="One entry updates stock, dues and your accounts."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={!ok} onClick={() => save.mutate(undefined)}>Save sale</Button></>}>

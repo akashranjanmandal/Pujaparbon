@@ -12,6 +12,7 @@ const created = <T>(res: { status: (n: number) => unknown }, v: T) => { res.stat
 export const saleRoutes = Router();
 saleRoutes.get("/", requirePermission("sales.manage"), handler((req) => svc.listSales(ctx(req).tenantId, { from: str(req.query.from), to: str(req.query.to), businessId: needBusiness(req.query.businessId), limit: Number(req.query.limit) || 100 })));
 saleRoutes.post("/", requirePermission("sales.manage"), handler(async (req, res) => created(res, await svc.createSale(ctx(req), parse(saleSchema, req.body)))));
+saleRoutes.get("/:id/invoice", requirePermission("sales.manage"), handler(async (req, res) => { const r = await svc.saleInvoice(ctx(req).tenantId, String(req.params.id)); res.type("application/pdf").setHeader("Content-Disposition", `attachment; filename="${r.name}"`); res.send(r.pdf); }));
 saleRoutes.delete("/:id", requirePermission("sales.manage"), handler((req) => svc.removeSale(ctx(req), String(req.params.id))));
 
 export const lossRoutes = Router();

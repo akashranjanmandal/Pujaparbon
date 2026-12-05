@@ -2,7 +2,8 @@ import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { allocateTrip, pctOver, tripTotals, type TripInput, type TripPaymentInput } from "@pp/shared";
 import { partyIn, productsIn, requireBusiness } from "../../lib/isolation";
 import { db } from "../../db/client";
-import { partyEntries, products, stockMovements, tripCosts, tripItems, trips } from "../../db/schema";
+import { businesses, parties, partyEntries, products, tenants, stockMovements, tripCosts, tripItems, trips } from "../../db/schema";
+import { invoicePdf } from "../../lib/invoice";
 import { audit } from "../../lib/audit";
 import { newProductCode, newTripCode } from "../../lib/codes";
 import { badRequest, conflict, notFound } from "../../lib/errors";
@@ -55,7 +56,7 @@ export async function create(c: Ctx, input: TripInput) {
     const [trip] = await tx
       .insert(trips)
       .values({
-        tenantId: c.tenantId, code: await newTripCode(tx, c.tenantId), businessId: input.businessId, date: input.date, title: input.title ?? null, place: supplier?.name ?? input.place ?? null, supplierId: supplier?.id ?? null, notes: input.notes ?? null,
+        tenantId: c.tenantId, code: await newTripCode(tx, c.tenantId), businessId: input.businessId, date: input.date, title: input.title ?? null, place: input.place ?? supplier?.name ?? null, supplierId: supplier?.id ?? null, notes: input.notes ?? null,
         basis: input.basis, itemsPaise: totals.itemsPaise, costsPaise: totals.costsPaise, totalPaise: totals.totalPaise, createdById: c.userId,
       })
       .returning();
@@ -194,4 +195,23 @@ export async function remove(c: Ctx, id: string) {
     await audit(tx, c, "trip.delete", "trip", id, { totalPaise: trip.totalPaise });
   });
   return { ok: true };
+}
+
+/** The bill as a PDF. Made fresh each time, so it shows every payment and settlement made so far. */
+export async function invoice(tenantId: string, ref: string) {
+  const t = await get(tenantId, ref);
+  const [[ten], [biz], sup] = await Promise.all([
+    db.select({ name: tenants.name, address: tenants.address }).from(tenants).where(eq(tenants.id, tenantId)),
+    db.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, t.businessId ?? "")),
+    t.supplierId ? db.select({ name: parties.name }).from(parties).where(eq(parties.id, t.supplierId)) : Promise.resolve([]),
+  ]);
+  const pdf = await invoicePdf({
+    from: ten ?? { name: "Pujo Parbon" }, title: "PURCHASE BILL", number: t.code, date: t.date,
+    partyLabel: "Bought from", partyName: sup[0]?.name ?? t.place ?? "Market", place: t.place && t.place !== sup[0]?.name ? t.place : null, business: biz?.name ?? "",
+    rows: t.items.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, rate: Math.round(i.linePaise / Math.max(1, i.qty)), gst: i.gstPct ? `${i.gstPct}%${i.gstIncluded ? " incl" : ""}` : "-", amount: i.linePaise })),
+    totalLabel: "Bill total", totalPaise: t.billPaise || t.items.reduce((a, i) => a + i.linePaise, 0),
+    payments: t.payments.map((p) => ({ date: p.date, label: p.kind === "DISCOUNT" ? "Settled (discount)" : "Payment to the shop", amountPaise: p.amountPaise })),
+    duePaise: t.duePaise, note: t.notes,
+  });
+  return { pdf, name: `buy-${t.code}.pdf` };
 }

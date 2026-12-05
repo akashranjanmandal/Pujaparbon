@@ -13,6 +13,7 @@ tripRoutes.post("/", handler(async (req, res) => {
   res.status(201);
   return trips.create(ctx(req), parse(tripSchema, req.body));
 }));
+tripRoutes.get("/:id/invoice", handler(async (req, res) => { const r = await trips.invoice(ctx(req).tenantId, String(req.params.id)); res.type("application/pdf").setHeader("Content-Disposition", `attachment; filename="${r.name}"`); res.send(r.pdf); }));
 tripRoutes.get("/:id", handler((req) => trips.get(ctx(req).tenantId, String(req.params.id))));
 tripRoutes.post("/:id/payments", handler((req) => trips.addPayment(ctx(req), String(req.params.id), parse(tripPaymentSchema, req.body))));
 tripRoutes.post("/:id/settle", handler((req) => trips.settle(ctx(req), String(req.params.id), istDateKey())));

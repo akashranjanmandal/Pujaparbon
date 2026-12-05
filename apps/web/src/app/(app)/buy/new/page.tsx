@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { compactINR, todayKey } from "@/lib/format";
 import { BusinessSelect } from "@/components/BusinessSelect";
+import { InvoiceButton } from "@/components/InvoiceButton";
 import { UnitSelect } from "@/components/UnitSelect";
 import { useAction, useBusinesses } from "@/lib/hooks";
 import { paise, rupeeStr } from "@/lib/money";
@@ -43,6 +44,9 @@ export default function NewBuyPage() {
   const [businessId, setBusinessId] = useState(ab0.id ?? "");
   const { data: biz } = useBusinesses();
   const [notes, setNotes] = useState("");
+  const [place, setPlace] = useState("");
+  const { data: past } = useQuery({ queryKey: ["trips", "places"], queryFn: () => api.get<{ items: { place: string | null }[] }>("/trips") });
+  const placeNames = [...new Set((past?.items ?? []).map((t) => t.place).filter((x): x is string => !!x))];
   const [lines, setLines] = useState<Line[]>([newLine()]);
   const [costs, setCosts] = useState<Cost[]>([newCost("Travel"), newCost("Food")]);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -102,7 +106,7 @@ export default function NewBuyPage() {
   const save = useAction(
     () =>
       api.post<Saved>("/trips", {
-        date, businessId: businessId || undefined, supplierId: shopId || undefined, paidPaise: shopId && paidNow.trim() !== "" ? paise(paidNow) : undefined, notes: notes || undefined,
+        date, place: place.trim() || undefined, businessId: businessId || undefined, supplierId: shopId || undefined, paidPaise: shopId && paidNow.trim() !== "" ? paise(paidNow) : undefined, notes: notes || undefined,
         items: calc.rows.map((r) => ({
           ...(r.l.product!.id ? { productId: r.l.product!.id } : { newProduct: { name: r.l.product!.name, category: r.l.product!.category.trim(), unit: r.l.product!.unit || "pcs" } }),
           qty: r.qty, linePaise: r.rawPaise, gstPct: r.gstPct || undefined, gstIncluded: r.l.gstMode === "incl", unitPricePaise: r.price,
@@ -112,7 +116,7 @@ export default function NewBuyPage() {
     { success: "Saved. Stock and prices are updated.", invalidate: ["products", "trips", "dues"], onSuccess: (r) => { setSaved(r); window.scrollTo({ top: 0, behavior: "smooth" }); } },
   );
 
-  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setShopId(""); setShopText(""); setPaidNow(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
+  if (saved) return <Done saved={saved} onAgain={() => { setSaved(null); setLines([newLine()]); setCosts([newCost("Travel"), newCost("Food")]); setShopId(""); setShopText(""); setPlace(""); setPaidNow(""); setNotes(""); }} onView={() => router.push(`/buy/${saved.id}`)} />;
 
   return (
     <div>
@@ -122,6 +126,11 @@ export default function NewBuyPage() {
           {/* trip details */}
           <Card>
             <div className="grid gap-4 p-6 sm:grid-cols-3">
+              <Field label="Which place are you buying from?" hint="Type the market or area. A new place is saved with this buy and shows up here next time." className="sm:col-span-3">
+                <Input list="place-list" value={place} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. Barabazar, Burrabazar, Howrah haat" autoComplete="off" />
+                <datalist id="place-list">{placeNames.map((n) => <option key={n} value={n} />)}</datalist>
+                {place.trim().length >= 2 && !placeNames.some((n) => n.toLowerCase() === place.trim().toLowerCase()) && <p className="mt-1.5 text-[14px] font-semibold text-primary">New place: it will be saved with this buy.</p>}
+              </Field>
               <Field label="Paid by which business?" className="sm:col-span-3"><BusinessSelect value={businessId} onChange={setBusinessId} list={biz} none="Shared / not sure" /></Field>
               <Field label="Date"><Input type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value)} /></Field>
               <Field label="Which shop did you buy from?" className="sm:col-span-2">
@@ -325,6 +334,7 @@ function Done({ saved, onAgain, onView }: { saved: Saved; onAgain: () => void; o
         <p className="mt-2 text-[16px] text-muted">{formatINR(saved.totalPaise, { decimals: false })} put in. Your stock and prices are up to date.</p>
         <div className="my-6" />
         <div className="flex flex-wrap justify-center gap-3">
+          <InvoiceButton path={`/trips/${saved.id}/invoice`} filename={`buy-${saved.code}.pdf`} />
           <Button onClick={onView}>See this buy</Button>
           <Button onClick={onAgain}>Record another</Button>
         </div>

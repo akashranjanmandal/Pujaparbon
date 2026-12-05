@@ -7,6 +7,7 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { formatINR } from "@pp/shared";
 import { Loader } from "@/components/ui/Loader";
 import { Table } from "@/components/ui/Table";
+import { InvoiceButton } from "@/components/InvoiceButton";
 import { Badge, Button, Card, Field, Input, ProductGlyphRow } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -42,6 +43,7 @@ export default function BuyDetail() {
           {t.supplierId && <div className="mt-2">{t.duePaise > 0 ? <Badge tone="orange">{formatINR(t.duePaise, { decimals: false })} still due</Badge> : t.discountPaise > 0 ? <Badge tone="blue">Settled</Badge> : <Badge tone="green">Paid in full</Badge>}</div>}
           {t.notes && <p className="mt-2 max-w-xl text-[16px] text-muted">{t.notes}</p>}
           <div className="mt-4 flex flex-wrap gap-2">
+            <InvoiceButton path={`/trips/${t.id}/invoice`} filename={`buy-${t.code}.pdf`} />
             <Button variant="danger" icon={<Trash2 className="h-4 w-4" />} onClick={() => confirm("Delete this buy? Its stock will be taken back out.") && remove.mutate(undefined)}>Delete</Button>
           </div>
         </div>

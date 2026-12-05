@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { monthsBetween, type DateRange, type SaleInput } from "@pp/shared";
 import { db, type Executor } from "../../db/client";
-import { businesses, fundTransfers, investments, locations, losses, parties, partyEntries, platformSales, products, saleItems, saleReturns, sales, stockMovements } from "../../db/schema";
+import { businesses, fundTransfers, investments, locations, losses, parties, partyEntries, platformSales, products, saleItems, saleReturns, sales, stockMovements, tenants } from "../../db/schema";
+import { invoicePdf } from "../../lib/invoice";
 import { audit } from "../../lib/audit";
 import { badRequest, conflict, isUniqueViolation, notFound } from "../../lib/errors";
 import type { AuthContext } from "../../lib/http";
@@ -240,4 +241,27 @@ export async function accounts(tenantId: string, r: DateRange) {
   const sum = (k: "discountsPaise" | "revenuePaise" | "refundsPaise" | "cogsPaise" | "lossesPaise" | "expensesPaise" | "salariesPaise" | "profitPaise") => list.reduce((a, x) => a + x[k], 0);
   const total = { discountsPaise: sum("discountsPaise"), revenuePaise: sum("revenuePaise"), refundsPaise: sum("refundsPaise"), cogsPaise: sum("cogsPaise"), lossesPaise: sum("lossesPaise"), expensesPaise: sum("expensesPaise"), salariesPaise: sum("salariesPaise"), profitPaise: sum("profitPaise") };
   return { range: r, businesses: list, total: { ...total, marginPct: total.revenuePaise ? Math.round((total.profitPaise / total.revenuePaise) * 1000) / 10 : 0 } };
+}
+
+
+/** The sale as a PDF invoice. */
+export async function saleInvoice(tenantId: string, id: string) {
+  const [sale] = await db.select().from(sales).where(and(eq(sales.id, id), eq(sales.tenantId, tenantId)));
+  if (!sale) throw notFound("Sale");
+  const [[ten], [biz], cust, items] = await Promise.all([
+    db.select({ name: tenants.name, address: tenants.address }).from(tenants).where(eq(tenants.id, tenantId)),
+    db.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, sale.businessId)),
+    sale.customerId ? db.select({ name: parties.name }).from(parties).where(eq(parties.id, sale.customerId)) : Promise.resolve([]),
+    db.select({ name: products.name, unit: products.unit, qty: saleItems.qty, rate: saleItems.unitPricePaise, gst: saleItems.gstPct, amount: saleItems.linePaise }).from(saleItems).innerJoin(products, eq(products.id, saleItems.productId)).where(eq(saleItems.saleId, sale.id)),
+  ]);
+  const code = sale.id.slice(0, 8).toUpperCase();
+  const pdf = await invoicePdf({
+    from: ten ?? { name: "Pujo Parbon" }, title: "SALE INVOICE", number: code, date: sale.date,
+    partyLabel: "Sold to", partyName: cust[0]?.name ?? "Walk-in customer", business: biz?.name ?? "",
+    rows: items.length ? items.map((i) => ({ ...i, gst: i.gst ? `${i.gst}%` : "-" })) : [{ name: "Day's sales total", qty: 1, unit: "", rate: sale.totalPaise, gst: "-", amount: sale.totalPaise }],
+    totalLabel: "Invoice total", totalPaise: sale.totalPaise,
+    payments: sale.paidPaise > 0 ? [{ date: sale.date, label: "Received at the time of sale", amountPaise: sale.paidPaise }] : [],
+    duePaise: sale.totalPaise - sale.paidPaise, note: sale.note,
+  });
+  return { pdf, name: `sale-${code}.pdf` };
 }
